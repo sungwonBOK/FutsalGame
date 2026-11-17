@@ -144,7 +144,7 @@ public sealed class NetworkCombatReceiver
         }
 
         GrabController attackerGrab = FindRemoteHumanCombatant()?.GetComponent<GrabController>();
-        return attackerGrab != null && attackerGrab.BeginP2pSession(state, Config.Grab)
+        return attackerGrab != null && attackerGrab.BeginResolvedGrab(state, Config.Grab)
             ? P2pCombatResolution.Hit
             : P2pCombatResolution.Evade;
     }
@@ -205,7 +205,7 @@ public sealed class NetworkCombatReceiver
     {
         CharacterState remoteTarget = FindRemoteHumanCombatant();
         if (remoteTarget != null)
-            grab?.BeginP2pSession(remoteTarget, Config.Grab);
+            grab?.BeginResolvedGrab(remoteTarget, Config.Grab);
     }
 
     public void ReleaseGrabWithRemote()

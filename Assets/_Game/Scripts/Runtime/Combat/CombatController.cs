@@ -443,7 +443,7 @@ public class CombatController : MonoBehaviour, ICombatLocalEffects, IMatchResett
         if (profile.HasHitPresentation)
             PlayHitPresentationLocal(hitPosition, direction, involvesLocalPlayer: true);
 
-        state.ApplyDirectP2pHit(direction * profile.KnockbackForce, profile.StunDuration);
+        state.ApplySelfResolvedHit(direction * profile.KnockbackForce, profile.StunDuration);
     }
 
     /// <summary>슬라이딩 먼지만 이 클라이언트에서 재생한다.</summary>

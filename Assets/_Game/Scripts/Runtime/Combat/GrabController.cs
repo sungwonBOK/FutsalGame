@@ -45,7 +45,7 @@ public sealed class GrabController : MonoBehaviour
         if (defense != null && defense.TryBlockAttack(transform.position))
             return false;
 
-        return BeginP2pSession(target, settings);
+        return BeginResolvedGrab(target, settings);
     }
 
     public bool TryCancel()
@@ -71,8 +71,8 @@ public sealed class GrabController : MonoBehaviour
         return true;
     }
 
-    /// <summary>Starts an already-resolved direct-P2P grab without another overlap or defense check.</summary>
-    public bool BeginP2pSession(CharacterState target, CombatConfig.GrabSettings settings)
+    /// <summary>이미 판정이 끝난 잡기를 겹침·방어 검사 없이 시작한다(상대 쪽에서 판정된 잡기 포함).</summary>
+    public bool BeginResolvedGrab(CharacterState target, CombatConfig.GrabSettings settings)
     {
         if (target == null || state == null || IsActive || state.IsStunned || state.IsGrabRestricted || target.IsGrabRestricted)
             return false;

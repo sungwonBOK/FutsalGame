@@ -16,7 +16,7 @@ public class CharacterState : MonoBehaviour, IMatchResettable
     private ICharacterStateNetwork network;
     private float stunUntil = -999f;
     private float invulnerableUntil = -999f;
-    private bool usesDirectP2pStun;
+    private bool managesOwnStun;
     private readonly GrabControlState grabControl = new GrabControlState();
     private GrabController activeGrab;
 
@@ -60,10 +60,10 @@ public class CharacterState : MonoBehaviour, IMatchResettable
     private void Update()
     {
         // 기절이 풀리는 시점도 서버가 정한다. 클라는 복제받은 값을 따른다.
-        if (IsStunned && Time.time >= stunUntil && (usesDirectP2pStun || HasStunAuthority))
+        if (IsStunned && Time.time >= stunUntil && (managesOwnStun || HasStunAuthority))
         {
             IsStunned = false;
-            usesDirectP2pStun = false;
+            managesOwnStun = false;
         }
     }
 
@@ -99,15 +99,18 @@ public class CharacterState : MonoBehaviour, IMatchResettable
     public void ApplyConfirmedStun(float duration)
     {
         IsStunned = true;
-        usesDirectP2pStun = false;
+        managesOwnStun = false;
         stunUntil = Mathf.Max(stunUntil, Time.time + duration);
     }
 
-    /// <summary>Applies a defender-owned direct-P2P hit without routing it through the NGO host.</summary>
-    public void ApplyDirectP2pHit(Vector3 knockbackImpulse, float stunDuration)
+    /// <summary>
+    /// 이 선수가 직접 판정한 피격을 적용한다. 판정 권한자를 거치지 않으므로
+    /// 기절이 풀리는 시점도 이 선수가 스스로 관리한다.
+    /// </summary>
+    public void ApplySelfResolvedHit(Vector3 knockbackImpulse, float stunDuration)
     {
         IsStunned = true;
-        usesDirectP2pStun = true;
+        managesOwnStun = true;
         stunUntil = Mathf.Max(stunUntil, Time.time + stunDuration);
         ApplyKnockbackImpulse(knockbackImpulse);
     }
@@ -194,7 +197,7 @@ public class CharacterState : MonoBehaviour, IMatchResettable
     public void ResetState()
     {
         IsStunned = false;
-        usesDirectP2pStun = false;
+        managesOwnStun = false;
         stunUntil = -999f;
         invulnerableUntil = -999f;
         ClearGrabState();
