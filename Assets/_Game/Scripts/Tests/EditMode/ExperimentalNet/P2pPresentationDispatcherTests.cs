@@ -65,6 +65,24 @@ public sealed class P2pPresentationDispatcherTests
         Assert.That(P2pPresentationRouting.FromCombat(CombatActionKind.Grab), Is.EqualTo(P2pPresentationAction.Grab));
     }
 
+    [TestCase(P2pPresentationAction.Punch, CharacterActionPose.Punch)]
+    [TestCase(P2pPresentationAction.CrossPunch, CharacterActionPose.CrossPunch)]
+    [TestCase(P2pPresentationAction.Tackle, CharacterActionPose.Tackle)]
+    [TestCase(P2pPresentationAction.Grab, CharacterActionPose.Grab)]
+    [TestCase(P2pPresentationAction.Block, CharacterActionPose.Block)]
+    public void EveryP2pPresentationAction_MapsToTheMatchingCharacterPose(P2pPresentationAction action, CharacterActionPose expected)
+    {
+        Assert.That(P2pPresentationRouting.TryGetPose(action, out CharacterActionPose pose), Is.True);
+        Assert.That(pose, Is.EqualTo(expected));
+    }
+
+    [Test]
+    public void UnknownP2pPresentationAction_HasNoCharacterPose()
+    {
+        // 손상되거나 새 버전 패킷의 값은 재생하지 않는다.
+        Assert.That(P2pPresentationRouting.TryGetPose((P2pPresentationAction)200, out _), Is.False);
+    }
+
     [Test]
     public void CombatCancel_UsesTheExistingFixedSizeCombatMessage()
     {

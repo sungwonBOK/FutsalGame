@@ -176,25 +176,29 @@ public sealed class NetworkCombatReceiver
 
     public void PlayPresentation(P2pPresentationAction action, P2pPresentationProfile profile, Vector3 attackerOrigin)
     {
-        if (action == P2pPresentationAction.Block)
+        // 손상되거나 새 버전 패킷의 알 수 없는 동작은 재생하지 않는다.
+        if (!P2pPresentationRouting.TryGetPose(action, out CharacterActionPose pose))
+            return;
+
+        if (pose == CharacterActionPose.Block)
         {
             DefenseBlockDirection blockDirection = DefenseWindow.ResolveDirection(
                 transform.position,
                 transform.forward,
                 attackerOrigin);
-            anim?.PlayP2pPresentation(action, profile.ClipStartOffset, blockDirection);
+            anim?.PlayActionPose(pose, profile.ClipStartOffset, blockDirection);
             return;
         }
 
-        if (action == P2pPresentationAction.Tackle)
+        if (pose == CharacterActionPose.Tackle)
             combat.PlaySlideDustLocal();
 
-        anim?.PlayP2pPresentation(action, profile.ClipStartOffset, DefenseBlockDirection.Right);
+        anim?.PlayActionPose(pose, profile.ClipStartOffset, DefenseBlockDirection.Right);
     }
 
     public void CancelPresentation(P2pPresentationCancelStyle cancelStyle)
     {
-        anim?.CancelP2pPresentation(cancelStyle);
+        anim?.CancelActionPose(immediate: cancelStyle == P2pPresentationCancelStyle.Immediate);
     }
 
     public void BeginGrabWithRemote()

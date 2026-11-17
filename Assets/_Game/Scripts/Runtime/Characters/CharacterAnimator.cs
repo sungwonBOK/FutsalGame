@@ -146,28 +146,28 @@ public class CharacterAnimator : MonoBehaviour
         }
     }
 
-    public void PlayP2pPresentation(P2pPresentationAction action, float clipStartOffset, DefenseBlockDirection blockDirection)
+    public void PlayActionPose(CharacterActionPose pose, float clipStartOffset, DefenseBlockDirection blockDirection)
     {
         if (animator == null)
             return;
 
-        if (clipStartOffset <= 0f || !TryGetStateHash(action, blockDirection, out int stateHash))
+        if (clipStartOffset <= 0f || !TryGetStateHash(pose, blockDirection, out int stateHash))
         {
-            PlayP2pTrigger(action, blockDirection);
+            PlayPoseTrigger(pose, blockDirection);
             return;
         }
 
-        AnimationClip clip = FindClip(action, blockDirection);
+        AnimationClip clip = FindClip(pose, blockDirection);
         if (clip == null || clip.length <= 0f)
         {
-            PlayP2pTrigger(action, blockDirection);
+            PlayPoseTrigger(pose, blockDirection);
             return;
         }
 
         animator.Play(stateHash, 0, Mathf.Clamp01(clipStartOffset / clip.length));
     }
 
-    public void CancelP2pPresentation(P2pPresentationCancelStyle cancelStyle)
+    public void CancelActionPose(bool immediate)
     {
         if (animator == null)
             return;
@@ -177,7 +177,7 @@ public class CharacterAnimator : MonoBehaviour
         animator.ResetTrigger(PPunch);
         animator.ResetTrigger(PCrossPunch);
         animator.ResetTrigger(PGrabStart);
-        animator.CrossFade(PIdle, cancelStyle == P2pPresentationCancelStyle.Immediate ? 0f : 0.08f);
+        animator.CrossFade(PIdle, immediate ? 0f : 0.08f);
     }
 
     public static float CalculateGrabVerticalOffset(float baselineHipLocalY, float currentHipLocalY)
@@ -217,28 +217,28 @@ public class CharacterAnimator : MonoBehaviour
         return null;
     }
 
-    private void PlayP2pTrigger(P2pPresentationAction action, DefenseBlockDirection blockDirection)
+    private void PlayPoseTrigger(CharacterActionPose pose, DefenseBlockDirection blockDirection)
     {
-        switch (action)
+        switch (pose)
         {
-            case P2pPresentationAction.Punch: PlayPunch(); break;
-            case P2pPresentationAction.CrossPunch: PlayCrossPunch(); break;
-            case P2pPresentationAction.Tackle: PlaySlide(); break;
-            case P2pPresentationAction.Grab: PlayGrabStart(); break;
-            case P2pPresentationAction.Block: PlayBlock(blockDirection); break;
+            case CharacterActionPose.Punch: PlayPunch(); break;
+            case CharacterActionPose.CrossPunch: PlayCrossPunch(); break;
+            case CharacterActionPose.Tackle: PlaySlide(); break;
+            case CharacterActionPose.Grab: PlayGrabStart(); break;
+            case CharacterActionPose.Block: PlayBlock(blockDirection); break;
         }
     }
 
-    private static bool TryGetStateHash(P2pPresentationAction action, DefenseBlockDirection blockDirection, out int stateHash)
+    private static bool TryGetStateHash(CharacterActionPose pose, DefenseBlockDirection blockDirection, out int stateHash)
     {
         string stateName;
-        switch (action)
+        switch (pose)
         {
-            case P2pPresentationAction.Punch: stateName = "Punch"; break;
-            case P2pPresentationAction.CrossPunch: stateName = "CrossPunch"; break;
-            case P2pPresentationAction.Tackle: stateName = "Slide"; break;
-            case P2pPresentationAction.Grab: stateName = "GrabStart"; break;
-            case P2pPresentationAction.Block:
+            case CharacterActionPose.Punch: stateName = "Punch"; break;
+            case CharacterActionPose.CrossPunch: stateName = "CrossPunch"; break;
+            case CharacterActionPose.Tackle: stateName = "Slide"; break;
+            case CharacterActionPose.Grab: stateName = "GrabStart"; break;
+            case CharacterActionPose.Block:
                 stateName = blockDirection == DefenseBlockDirection.Left
                     ? "LeftBlock"
                     : blockDirection == DefenseBlockDirection.Back ? "BackBlock" : "RightBlock";
@@ -252,13 +252,13 @@ public class CharacterAnimator : MonoBehaviour
         return true;
     }
 
-    private AnimationClip FindClip(P2pPresentationAction action, DefenseBlockDirection blockDirection)
+    private AnimationClip FindClip(CharacterActionPose pose, DefenseBlockDirection blockDirection)
     {
-        if (animator.runtimeAnimatorController == null || !TryGetStateHash(action, blockDirection, out _))
+        if (animator.runtimeAnimatorController == null || !TryGetStateHash(pose, blockDirection, out _))
             return null;
 
-        string clipName = action == P2pPresentationAction.Tackle ? "Slide" : action.ToString();
-        if (action == P2pPresentationAction.Block)
+        string clipName = pose == CharacterActionPose.Tackle ? "Slide" : pose.ToString();
+        if (pose == CharacterActionPose.Block)
             clipName = blockDirection == DefenseBlockDirection.Left ? "LeftBlock" : blockDirection == DefenseBlockDirection.Back ? "BackBlock" : "RightBlock";
 
         foreach (AnimationClip clip in animator.runtimeAnimatorController.animationClips)

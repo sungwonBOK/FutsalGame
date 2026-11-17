@@ -75,6 +75,20 @@ public static class P2pPresentationRouting
             default: return P2pPresentationAction.Grab;
         }
     }
+
+    /// <summary>P2P 연출 동작을 애니메이터 포즈로 바꾼다. 알 수 없는 값(손상·새 버전 패킷)은 false.</summary>
+    public static bool TryGetPose(P2pPresentationAction action, out CharacterActionPose pose)
+    {
+        switch (action)
+        {
+            case P2pPresentationAction.Punch: pose = CharacterActionPose.Punch; return true;
+            case P2pPresentationAction.CrossPunch: pose = CharacterActionPose.CrossPunch; return true;
+            case P2pPresentationAction.Tackle: pose = CharacterActionPose.Tackle; return true;
+            case P2pPresentationAction.Grab: pose = CharacterActionPose.Grab; return true;
+            case P2pPresentationAction.Block: pose = CharacterActionPose.Block; return true;
+            default: pose = default; return false;
+        }
+    }
 }
 
 /// <summary>
