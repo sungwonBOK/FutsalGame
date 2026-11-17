@@ -66,6 +66,7 @@ public class SimpleAIController : MonoBehaviour
     private Vector3 aimPoint;
     private bool hadBallLastFrame;
     private bool wasThreatened;
+    private bool warnedMissingAttackGoal;
 
     /// <summary>현재 AI 상태 (디버그/확인용).</summary>
     public AIState CurrentState => current;
@@ -95,8 +96,7 @@ public class SimpleAIController : MonoBehaviour
             GameObject ballGo = GameObject.Find("Ball");
             if (ballGo != null) ball = ballGo.GetComponent<Rigidbody>();
         }
-        if (attackGoal == null)
-            Debug.LogWarning("[SimpleAIController] Attack Goal이 지정되지 않았습니다. Inspector에서 지정하세요.", this);
+        // 공격 골대는 여기서 검사하지 않는다. 온라인 AI는 스폰 직후 ConfigureGoals로 받는다.
         CacheOpponents();
     }
 
@@ -181,7 +181,7 @@ public class SimpleAIController : MonoBehaviour
 
     private void DoAttack()
     {
-        if (attackGoal == null) { StopMoving(); return; }
+        if (!HasAttackGoal()) { StopMoving(); return; }
 
         Vector3 goalPos = aimPoint;
         MoveToward(goalPos); // 골 방향으로 드리블 (motor가 그 방향을 바라보게 회전)
@@ -293,9 +293,25 @@ public class SimpleAIController : MonoBehaviour
             : carrierPosition;
     }
 
+    /// <summary>
+    /// 공격 골대가 있는지. 실제로 필요한 순간에도 없으면 설정 누락이므로 한 번만 경고한다.
+    /// </summary>
+    private bool HasAttackGoal()
+    {
+        if (attackGoal != null)
+            return true;
+
+        if (!warnedMissingAttackGoal)
+        {
+            warnedMissingAttackGoal = true;
+            Debug.LogWarning("[SimpleAIController] Attack Goal이 없어 공격할 수 없습니다. Inspector에서 지정하거나 ConfigureGoals로 넘겨주세요.", this);
+        }
+        return false;
+    }
+
     private Vector3 PickAimPoint()
     {
-        if (attackGoal == null)
+        if (!HasAttackGoal())
             return transform.position;
 
         Vector3 point = attackGoal.position;
