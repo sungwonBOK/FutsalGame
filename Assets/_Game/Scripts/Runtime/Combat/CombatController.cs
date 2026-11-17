@@ -19,21 +19,6 @@ using UnityEngine;
 [RequireComponent(typeof(CharacterMotor))]
 public class CombatController : MonoBehaviour, ICombatLocalEffects
 {
-    private const float PowerStunDuration = 0.7f;
-
-    private enum CombatHitKind
-    {
-        Standard,
-        Tackle
-    }
-
-    private enum CombatHitResolution
-    {
-        Applied,
-        Blocked,
-        Evaded
-    }
-
     [Header("Config")]
     [SerializeField] private CombatConfig config;
 
@@ -183,14 +168,7 @@ public class CombatController : MonoBehaviour, ICombatLocalEffects
         if (!TryFindPowerStunTarget(lockedDirection, out CharacterState target))
             return false;
 
-        if (target.IsInvulnerable)
-        {
-            target.NotifyEvaded();
-            return false;
-        }
-
-        target.ApplyHit(Vector3.zero, PowerStunDuration);
-        return true;
+        return Hit(target, CombatActionKind.PowerStun) == CombatHitOutcome.Hit;
     }
 
     public void Punch(Vector3 actionDirection)
@@ -232,7 +210,7 @@ public class CombatController : MonoBehaviour, ICombatLocalEffects
         }
 
         if (nearest != null)
-            Hit(nearest, punch.knockbackForce, punch.hitStunTime, punch.releaseBallOnHit, punch.ballKnockbackForce, CombatHitKind.Standard, PowerGaugeGainSource.BasicPunchHit);
+            Hit(nearest, CombatActionKind.Punch);
     }
 
     public void CrossPunch(Vector3 actionDirection)
@@ -272,7 +250,7 @@ public class CombatController : MonoBehaviour, ICombatLocalEffects
         }
 
         if (nearest != null)
-            Hit(nearest, crossPunch.knockbackForce, crossPunch.hitStunTime, crossPunch.releaseBallOnHit, crossPunch.ballKnockbackForce, CombatHitKind.Standard, PowerGaugeGainSource.CrossPunchHit);
+            Hit(nearest, CombatActionKind.CrossPunch);
     }
 
     public bool TryCrossPunch(Vector3 actionDirection)
@@ -373,16 +351,7 @@ public class CombatController : MonoBehaviour, ICombatLocalEffects
             CharacterState victim = c.GetComponentInParent<CharacterState>();
             if (victim != null && victim != state && !hitThisSlide.Contains(victim))
             {
-                CombatConfig.TackleSettings tackle = Config.Tackle;
-                CombatHitResolution resolution = Hit(
-                    victim,
-                    tackle.knockbackForce,
-                    tackle.hitStunTime,
-                    true,
-                    tackle.ballKnockForce,
-                    CombatHitKind.Tackle,
-                    PowerGaugeGainSource.SlideTackleHit);
-                if (resolution != CombatHitResolution.Evaded)
+                if (Hit(victim, CombatActionKind.SlideTackle) != CombatHitOutcome.Evaded)
                     hitThisSlide.Add(victim);
             }
         }
@@ -541,31 +510,34 @@ public class CombatController : MonoBehaviour, ICombatLocalEffects
             return;
         }
 
-        GetP2pHitValues(kind, out float knockback, out float stun, out bool releaseBall, out float ballKnockback);
-        PowerGaugeGainSource gain = tackle ? PowerGaugeGainSource.SlideTackleHit : kind == CombatActionKind.CrossPunch
-            ? PowerGaugeGainSource.CrossPunchHit : PowerGaugeGainSource.BasicPunchHit;
-        Hit(target, knockback, stun, releaseBall, ballKnockback, tackle ? CombatHitKind.Tackle : CombatHitKind.Standard, gain);
+        Hit(target, kind);
     }
 
     public P2pCombatResolution ResolveP2pInteraction(CombatActionKind actionKind, Vector3 attackerOrigin, ulong attackerClientId)
     {
-        if (actionKind == CombatActionKind.PowerStun)
-        {
-            if (state == null || state.IsInvulnerable)
-            {
-                state?.NotifyEvaded();
-                return P2pCombatResolution.Evade;
-            }
+        if (actionKind == CombatActionKind.Grab)
+            return ResolveP2pGrab(attackerOrigin);
 
-            state.ApplyDirectP2pHit(Vector3.zero, PowerStunDuration);
-            netAgent?.ReportConfirmedHit(attackerClientId, actionKind, attackerOrigin, 0);
-            return P2pCombatResolution.Hit;
+        if (!CombatHitRules.TryGetProfile(Config, actionKind, out CombatHitProfile profile))
+            return P2pCombatResolution.Evade;
+
+        switch (CombatHitRules.CheckDefense(profile, state, defense, attackerOrigin))
+        {
+            case CombatHitOutcome.Blocked: return P2pCombatResolution.Block;
+            case CombatHitOutcome.Evaded: return P2pCombatResolution.Evade;
         }
 
-        bool blocked = defense != null && (actionKind == CombatActionKind.SlideTackle
-            ? defense.TryBlockTackle(attackerOrigin)
-            : defense.TryBlockAttack(attackerOrigin));
-        if (blocked)
+        uint possessionRevision = profile.ReleasesBall && TryGetComponent(out PlayerBallHandler handler) && handler.HasBall
+            ? handler.PossessionRevision : 0;
+        netAgent?.ReportConfirmedHit(attackerClientId, actionKind, attackerOrigin, possessionRevision);
+        ApplyP2pHit(attackerOrigin, profile);
+        return P2pCombatResolution.Hit;
+    }
+
+    // 잡기는 피격 규칙 밖이다(권한 경계 2단계). 막기 → 회피 → 잡기 세션 순서만 유지한다.
+    private P2pCombatResolution ResolveP2pGrab(Vector3 attackerOrigin)
+    {
+        if (defense != null && defense.TryBlockAttack(attackerOrigin))
             return P2pCombatResolution.Block;
 
         if (state == null || state.IsInvulnerable)
@@ -574,20 +546,10 @@ public class CombatController : MonoBehaviour, ICombatLocalEffects
             return P2pCombatResolution.Evade;
         }
 
-        if (actionKind == CombatActionKind.Grab)
-        {
-            GrabController attackerGrab = FindRemoteHumanCombatant()?.GetComponent<GrabController>();
-            return attackerGrab != null && attackerGrab.BeginP2pSession(state, Config.Grab)
-                ? P2pCombatResolution.Hit
-                : P2pCombatResolution.Evade;
-        }
-
-        GetP2pHitValues(actionKind, out float knockbackForce, out float stunDuration, out bool releaseBall, out _);
-        uint possessionRevision = releaseBall && TryGetComponent(out PlayerBallHandler handler) && handler.HasBall
-            ? handler.PossessionRevision : 0;
-        netAgent?.ReportConfirmedHit(attackerClientId, actionKind, attackerOrigin, possessionRevision);
-        ApplyP2pHit(attackerOrigin, knockbackForce, stunDuration);
-        return P2pCombatResolution.Hit;
+        GrabController attackerGrab = FindRemoteHumanCombatant()?.GetComponent<GrabController>();
+        return attackerGrab != null && attackerGrab.BeginP2pSession(state, Config.Grab)
+            ? P2pCombatResolution.Hit
+            : P2pCombatResolution.Evade;
     }
 
     public void PlayP2pRemoteActionPresentation(CombatActionKind actionKind)
@@ -621,30 +583,23 @@ public class CombatController : MonoBehaviour, ICombatLocalEffects
 
     public void PlayP2pResultPresentation(CombatActionKind actionKind, P2pCombatResolution resolution, Vector3 attackerOrigin, Vector3 actionDirection)
     {
-        if (actionKind == CombatActionKind.PowerStun)
+        if (resolution != P2pCombatResolution.Hit
+            || !CombatHitRules.TryGetProfile(Config, actionKind, out CombatHitProfile profile)
+            || !profile.HasHitPresentation)
+        {
             return;
-
-        if (resolution == P2pCombatResolution.Block)
-            return;
+        }
 
         CharacterState remoteTarget = FindRemoteHumanCombatant();
         if (remoteTarget == null)
             return;
 
-        if (resolution != P2pCombatResolution.Hit || actionKind == CombatActionKind.Grab)
-            return;
+        if (profile.AwardsPower)
+            AddPowerLocal(profile.GainSource);
 
-        PowerGaugeGainSource source = actionKind == CombatActionKind.Punch
-            ? PowerGaugeGainSource.BasicPunchHit
-            : actionKind == CombatActionKind.CrossPunch
-                ? PowerGaugeGainSource.CrossPunchHit
-                : PowerGaugeGainSource.SlideTackleHit;
-        GetComponent<PowerGauge>()?.TryAdd(source);
-
-        Vector3 hitDirection = remoteTarget.transform.position - attackerOrigin;
-        hitDirection.y = 0f;
-        hitDirection = CharacterMovementUtility.FlattenOrFallback(hitDirection, actionDirection);
-        Vector3 hitPosition = remoteTarget.transform.position + Vector3.up - hitDirection * 0.3f;
+        CombatHitRules.GetHitGeometry(
+            remoteTarget.transform.position, attackerOrigin, actionDirection,
+            out Vector3 hitDirection, out Vector3 hitPosition);
         PlayHitPresentationLocal(hitPosition, hitDirection, involvesLocalPlayer: true);
     }
 
@@ -733,98 +688,45 @@ public class CombatController : MonoBehaviour, ICombatLocalEffects
         return best;
     }
 
-    private CombatHitResolution Hit(
-        CharacterState victim,
-        float knockbackForce,
-        float stunDuration,
-        bool releaseBallOnHit,
-        float ballKnockbackForce,
-        CombatHitKind hitKind,
-        PowerGaugeGainSource gainSource)
+    // 이 클라이언트가 판정할 때(오프라인/호스트) 공격자 쪽에서 피격을 적용한다.
+    private CombatHitOutcome Hit(CharacterState victim, CombatActionKind kind)
     {
-        DefenseController defense = victim.GetComponent<DefenseController>();
-        if (defense != null)
-        {
-            bool blocked = hitKind == CombatHitKind.Tackle
-                ? defense.TryBlockTackle(transform.position)
-                : defense.TryBlockAttack(transform.position);
-            if (blocked)
-                return CombatHitResolution.Blocked;
-        }
+        if (!CombatHitRules.TryGetProfile(Config, kind, out CombatHitProfile profile))
+            return CombatHitOutcome.Evaded;
 
-        if (victim.IsInvulnerable)
-        {
-            victim.NotifyEvaded();
-            return CombatHitResolution.Evaded;
-        }
+        CombatHitOutcome outcome = CombatHitRules.CheckDefense(
+            profile, victim, victim.GetComponent<DefenseController>(), transform.position);
+        if (outcome != CombatHitOutcome.Hit)
+            return outcome;
 
-        Vector3 dir = victim.transform.position - transform.position;
-        dir.y = 0f;
-        if (dir.sqrMagnitude < 0.0001f)
-            dir = transform.forward;
-        dir.Normalize();
-
-        Vector3 hitPosition = victim.transform.position + Vector3.up * 1f - dir * 0.3f;
-        Authority.PublishHit(victim, hitPosition, dir);
+        CombatHitRules.GetHitGeometry(
+            victim.transform.position, transform.position, transform.forward,
+            out Vector3 dir, out Vector3 hitPosition);
+        if (profile.HasHitPresentation)
+            Authority.PublishHit(victim, hitPosition, dir);
 
         PlayerBallHandler victimBall = victim.GetComponent<PlayerBallHandler>();
-        if (releaseBallOnHit && victimBall != null && victimBall.HasBall)
-        {
-            ReleaseHitBall(victimBall, dir, ballKnockbackForce);
-        }
+        if (profile.ReleasesBall && victimBall != null && victimBall.HasBall)
+            ReleaseHitBall(victimBall, dir, profile.BallKnockbackForce);
 
-        victim.ApplyHit(dir * knockbackForce, stunDuration);
-        Authority.AwardPower(gainSource);
-        return CombatHitResolution.Applied;
+        victim.ApplyHit(dir * profile.KnockbackForce, profile.StunDuration);
+        if (profile.AwardsPower)
+            Authority.AwardPower(profile.GainSource);
+        return outcome;
     }
 
     public void AddPowerLocal(PowerGaugeGainSource source) => GetComponent<PowerGauge>()?.TryAdd(source);
 
-    private void GetP2pHitValues(
-        CombatActionKind actionKind,
-        out float knockbackForce,
-        out float stunDuration,
-        out bool releaseBall,
-        out float ballKnockbackForce)
+    // 직접 P2P에서는 피격자가 자기 자신에게 적용한다.
+    private void ApplyP2pHit(Vector3 attackerOrigin, in CombatHitProfile profile)
     {
-        if (actionKind == CombatActionKind.SlideTackle)
-        {
-            CombatConfig.TackleSettings tackle = Config.Tackle;
-            knockbackForce = tackle.knockbackForce;
-            stunDuration = tackle.hitStunTime;
-            releaseBall = true;
-            ballKnockbackForce = tackle.ballKnockForce;
-            return;
-        }
+        CombatHitRules.GetHitGeometry(
+            transform.position, attackerOrigin, transform.forward,
+            out Vector3 direction, out Vector3 hitPosition);
+        if (profile.HasHitPresentation)
+            PlayHitPresentationLocal(hitPosition, direction, involvesLocalPlayer: true);
 
-        CombatActionId actionId = actionKind == CombatActionKind.CrossPunch
-            ? CombatActionId.CrossPunch
-            : CombatActionId.BasicPunch;
-        if (!Config.TryGetAction(actionId, out CombatActionDefinition action))
-        {
-            knockbackForce = 0f;
-            stunDuration = 0f;
-            releaseBall = false;
-            ballKnockbackForce = 0f;
-            return;
-        }
-
-        knockbackForce = action.knockbackForce;
-        stunDuration = action.hitStunTime;
-        releaseBall = action.releaseBallOnHit;
-        ballKnockbackForce = action.ballKnockbackForce;
-    }
-
-    private void ApplyP2pHit(
-        Vector3 attackerOrigin,
-        float knockbackForce,
-        float stunDuration)
-    {
-        Vector3 direction = CharacterMovementUtility.FlattenOrFallback(transform.position - attackerOrigin, transform.forward);
-        Vector3 hitPosition = transform.position + Vector3.up - direction * 0.3f;
-        PlayHitPresentationLocal(hitPosition, direction, involvesLocalPlayer: true);
-
-        state.ApplyDirectP2pHit(direction * knockbackForce, stunDuration);
+        state.ApplyDirectP2pHit(direction * profile.KnockbackForce, profile.StunDuration);
     }
 
     public void ApplyConfirmedBallHit(CombatActionKind kind, Vector3 attackerOrigin, uint possessionRevision)
@@ -836,24 +738,17 @@ public class CombatController : MonoBehaviour, ICombatLocalEffects
             return;
         }
 
-        GetP2pHitValues(kind, out _, out _, out bool releaseBall, out float ballKnockbackForce);
-        if (releaseBall)
+        if (CombatHitRules.TryGetProfile(Config, kind, out CombatHitProfile profile) && profile.ReleasesBall)
         {
-            Vector3 direction = CharacterMovementUtility.FlattenOrFallback(transform.position - attackerOrigin, transform.forward);
-            ReleaseHitBall(handler, direction, ballKnockbackForce);
+            CombatHitRules.GetHitGeometry(transform.position, attackerOrigin, transform.forward, out Vector3 direction, out _);
+            ReleaseHitBall(handler, direction, profile.BallKnockbackForce);
         }
     }
 
     public void MirrorConfirmedHitStun(CombatActionKind kind)
     {
-        if (kind == CombatActionKind.PowerStun)
-            state?.ApplyConfirmedStun(PowerStunDuration);
-        else
-        {
-            GetP2pHitValues(kind, out _, out float duration, out _, out _);
-            if (duration > 0f)
-                state?.ApplyConfirmedStun(duration);
-        }
+        if (CombatHitRules.TryGetProfile(Config, kind, out CombatHitProfile profile) && profile.StunDuration > 0f)
+            state?.ApplyConfirmedStun(profile.StunDuration);
     }
 
     public bool IsPlausibleContact(CombatActionKind kind, Vector3 attackerOrigin, Vector3 targetPosition)

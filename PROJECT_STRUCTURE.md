@@ -98,6 +98,8 @@ Assets/
   - 펀치, 태클, 히트 판정, 스턴, 넉백, 쿨다운
   - 권한 경계: `ICombatAuthority`는 내가 시작하는 전투 동작의 판정 경로와 연출 책임을 맡는다. `CombatRoutePolicy`는 경로를 고르는 순수 규칙이고, `OfflineCombatAuthority`는 기본 구현이다. `Combat/` 코드는 RPC나 P2P를 직접 호출하지 않는다.
   - 네트워크 구현인 `NetworkCombatAuthority`는 `ExperimentalNet/Combat/`에 두고, `NetworkPlayerAgent`가 스폰 시 주입한다.
+  - 피격 규칙: `CombatHitRules`가 동작별 피격 프로필, 막기 → 회피 판정, 피격 방향 계산의 단일 출처다. 오프라인과 직접 P2P는 적용 단계만 각자 처리한다.
+  - `CombatActionKind`는 모든 경로(NGO RPC, 직접 P2P 패킷)가 직렬화하는 유일한 동작 enum이다. 값은 맨 뒤에만 추가한다.
 
 - `Input/`
   - 사람 플레이어 입력 처리

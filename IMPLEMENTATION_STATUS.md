@@ -5,6 +5,13 @@
 
 현재 체크아웃 기준의 구현 상태만 기록한다. 세부 설계나 작업 이력은 이 문서에 길게 누적하지 않는다.
 
+## 2026-11-17 피격 판정 규칙 통합
+
+- 동작 종류 enum은 `CombatActionKind` 하나다(`Punch 0`, `SlideTackle 1`, `CrossPunch 2`, `PowerStun 3`, `Grab 4`). `P2pCombatActionKind`와 변환 함수는 없앴다. NGO RPC 값은 그대로이고, 직접 P2P 패킷은 같은 값을 보내며 패킷 버전을 2로 올렸다. 예전 빌드와 직접 P2P로 함께 플레이할 수 없다. 새 동작은 enum 맨 뒤에만 추가한다.
+- `Combat/CombatHitRules`가 동작별 피격 프로필(넉백, 스턴, 공 해제, 막기 종류, 게이지 보상, 피격 연출 여부), 막기 → 회피 판정 순서, 피격 방향·이펙트 위치를 맡는다. 오프라인/호스트 `Hit()`, 직접 P2P `ResolveP2pInteraction`, 확정 피격 미러링, P2P 결과 연출이 같은 규칙을 쓴다. 파워스턴 0.7초는 `CombatHitRules.PowerStunDuration`에 있다.
+- 게임 동작과 수치는 바꾸지 않았다. 마지막 적용 단계(`ApplyHit`/`ApplyDirectP2pHit`, 연출·보상 경로)와 타겟 탐색, P2P 접촉 지연 표, 잡기 판정은 그대로다.
+- 검증: Unity Editor(Unity MCP) EditMode 전체 253/253 통과. 새 테스트는 `CombatActionKindTests`, `CombatHitRulesTests`다. 새 Windows 빌드로 직접 P2P 1v1의 펀치·크로스펀치·태클·파워스턴·잡기·막기·회피를 수동으로 확인해야 한다.
+
 ## 2026-11-17 격투 권한 경계
 
 - `CombatController`의 펀치·크로스 펀치·슬라이딩 태클·파워스턴은 `ICombatAuthority.Submit` 한 곳을 거친다. 오프라인, 게스트→호스트 RPC, 호스트 판정+방송, 직접 P2P 중 어느 경로로 갈지는 동작할 때마다 `CombatRoutePolicy`가 고른다. 피격 연출 방송과 파워 게이지 지급도 권한 구현이 처리한다. 동작과 수치는 바꾸지 않았다.

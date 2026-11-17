@@ -1,7 +1,7 @@
 # 피격 판정 규칙 통합 (Combat Hit Rules) RFC
 
 작성: 2026-11-17
-상태: 설계 합의 완료, 구현 전
+상태: 구현 완료 (EditMode 253/253)
 선행 작업: `2026-11-17-combat-authority-boundary-design.md` (격투 권한 경계 1단계)
 담당 이슈: #4 전투 / 태클 / 피격
 
