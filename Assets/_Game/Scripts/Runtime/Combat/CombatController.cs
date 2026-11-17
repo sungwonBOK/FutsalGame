@@ -11,9 +11,9 @@ using UnityEngine;
 ///  - 연출(이펙트/소리/카메라 흔들림)은 서버가 모두에게 재생시킨다.
 /// 오프라인 플레이에서는 전부 로컬에서 그대로 처리된다.
 ///
-/// 내가 시작하는 동작(펀치/크로스/태클/파워스턴)을 어디서 판정하고 누가 연출할지는
-/// <see cref="ICombatAuthority"/>가 정한다. 이 클래스는 쿨다운, 대상 탐색, 피격 적용만 한다.
-/// 직접 P2P로 받은 판정 요청 처리와 잡기는 아직 이 클래스에 남아 있다.
+/// 내가 시작하는 동작(펀치/크로스/태클/파워스턴/잡기)을 어디서 판정하고 누가 연출할지는
+/// <see cref="ICombatAuthority"/>가 정한다. 이 클래스는 쿨다운과 피격 적용을 하고,
+/// 대상 찾기와 조준 보정은 <see cref="CombatTargeting"/>에 맡긴다.
 /// </summary>
 [RequireComponent(typeof(CharacterState))]
 [RequireComponent(typeof(CharacterMotor))]
@@ -36,6 +36,7 @@ public class CombatController : MonoBehaviour, ICombatLocalEffects, IMatchResett
     private CombatConfig runtimeConfig;
     private ICombatAuthority injectedAuthority;
     private OfflineCombatAuthority offlineAuthority;
+    private CombatTargeting targeting;
 
     /// <summary>동작 판정 경로와 연출 책임. 주입이 없으면 오프라인 처리.</summary>
     private ICombatAuthority Authority => injectedAuthority ?? (offlineAuthority ??= new OfflineCombatAuthority(this));
@@ -51,7 +52,7 @@ public class CombatController : MonoBehaviour, ICombatLocalEffects, IMatchResett
     private float lastConfirmedAiTackle = -999f;
     private float slideActiveUntil = -999f;
     private readonly HashSet<CharacterState> hitThisSlide = new HashSet<CharacterState>();
-    private static readonly Collider[] overlapBuffer = new Collider[16];
+    private static readonly Collider[] slideOverlapBuffer = new Collider[16];
 
     /// <summary>전투 수치. 에셋이 지정되지 않으면 기본값 인스턴스를 쓴다.</summary>
     public CombatConfig Config
@@ -68,6 +69,14 @@ public class CombatController : MonoBehaviour, ICombatLocalEffects, IMatchResett
             return config;
         }
     }
+
+    private CombatTargeting Targeting =>
+        targeting ??= new CombatTargeting(transform, state != null ? state : GetComponent<CharacterState>());
+
+    /// <summary>기절·잡기 제한·회피 중이 아니라 새 동작을 시작할 수 있는지.</summary>
+    private bool CanAct =>
+        (state == null || !state.IsStunned && !state.IsGrabRestricted)
+        && (locomotion == null || !locomotion.IsDodging);
 
     public float PunchCooldown => Config.TryGetAction(CombatActionId.BasicPunch, out CombatActionDefinition basicPunch)
         ? basicPunch.cooldown
@@ -103,6 +112,8 @@ public class CombatController : MonoBehaviour, ICombatLocalEffects, IMatchResett
 
         if (Camera.main != null)
             actionCamera = Camera.main.GetComponent<ThirdPersonActionCamera>();
+
+        targeting = new CombatTargeting(transform, state);
     }
 
     private void OnDestroy()
@@ -123,9 +134,7 @@ public class CombatController : MonoBehaviour, ICombatLocalEffects, IMatchResett
 
     public bool TryPunch(Vector3 actionDirection)
     {
-        if (state != null && (state.IsStunned || state.IsGrabRestricted))
-            return false;
-        if (locomotion != null && locomotion.IsDodging)
+        if (!CanAct)
             return false;
         if (!Config.TryGetAction(CombatActionId.BasicPunch, out _) || !IsPunchReady)
             return false;
@@ -136,9 +145,7 @@ public class CombatController : MonoBehaviour, ICombatLocalEffects, IMatchResett
 
     public bool TryPowerStun(Vector3 actionDirection)
     {
-        if (state != null && (state.IsStunned || state.IsGrabRestricted))
-            return false;
-        if (locomotion != null && locomotion.IsDodging)
+        if (!CanAct)
             return false;
 
         Vector3 lockedDirection = ResolveCombatDirection(actionDirection);
@@ -160,91 +167,45 @@ public class CombatController : MonoBehaviour, ICombatLocalEffects, IMatchResett
 
     public void Punch(Vector3 actionDirection)
     {
-        if (state != null && (state.IsStunned || state.IsGrabRestricted))
-            return;
-        if (locomotion != null && locomotion.IsDodging)
-            return;
-
-        if (!Config.TryGetAction(CombatActionId.BasicPunch, out CombatActionDefinition punch))
-            return;
-        if (!actionCooldowns.TryConsume(CombatActionId.BasicPunch, Time.time, punch.cooldown))
-        {
-            LastPunchRejectedTime = Time.time;
-            return;
-        }
-
-        Vector3 lockedDirection = ResolveCombatDirection(actionDirection);
-        if (Authority.Submit(CombatActionKind.Punch, lockedDirection, actionDirection) != CombatSubmitResult.ResolveHere)
-            return;
-
-        Vector3 center = transform.position + lockedDirection * punch.range;
-        int count = Physics.OverlapSphereNonAlloc(center, punch.radius, overlapBuffer);
-        CharacterState nearest = null;
-        float nearestDistanceSq = float.PositiveInfinity;
-        for (int i = 0; i < count; i++)
-        {
-            Collider c = overlapBuffer[i];
-            CharacterState victim = c.GetComponentInParent<CharacterState>();
-            if (victim == null || victim == state)
-                continue;
-
-            float distanceSq = (victim.transform.position - center).sqrMagnitude;
-            if (distanceSq < nearestDistanceSq)
-            {
-                nearest = victim;
-                nearestDistanceSq = distanceSq;
-            }
-        }
-
-        if (nearest != null)
-            Hit(nearest, CombatActionKind.Punch);
+        PerformMelee(CombatActionId.BasicPunch, CombatActionKind.Punch, actionDirection);
     }
 
     public void CrossPunch(Vector3 actionDirection)
     {
-        if (state != null && (state.IsStunned || state.IsGrabRestricted))
-            return;
-        if (locomotion != null && locomotion.IsDodging)
-            return;
+        PerformMelee(CombatActionId.CrossPunch, CombatActionKind.CrossPunch, actionDirection);
+    }
 
-        if (!Config.TryGetAction(CombatActionId.CrossPunch, out CombatActionDefinition crossPunch))
-            return;
-        if (!actionCooldowns.TryConsume(CombatActionId.CrossPunch, Time.time, crossPunch.cooldown))
-            return;
-
-        Vector3 lockedDirection = ResolveCombatDirection(actionDirection);
-
-        if (Authority.Submit(CombatActionKind.CrossPunch, lockedDirection, actionDirection) != CombatSubmitResult.ResolveHere)
-            return;
-
-        Vector3 center = transform.position + lockedDirection * crossPunch.range;
-        int count = Physics.OverlapSphereNonAlloc(center, crossPunch.radius, overlapBuffer);
-        CharacterState nearest = null;
-        float nearestDistanceSq = float.PositiveInfinity;
-        for (int i = 0; i < count; i++)
+    /// <summary>
+    /// 펀치·크로스 펀치 공통 흐름: 행동 가능 확인 → 쿨다운 소비 → 방향 보정 → 판정 경로 제출 →
+    /// (여기서 판정하면) 사거리 앞 가장 가까운 상대를 때린다.
+    /// </summary>
+    /// <returns>쿨다운을 소비해 동작이 시작됐으면 true.</returns>
+    private bool PerformMelee(CombatActionId id, CombatActionKind kind, Vector3 actionDirection)
+    {
+        if (!CanAct)
+            return false;
+        if (!Config.TryGetAction(id, out CombatActionDefinition action))
+            return false;
+        if (!actionCooldowns.TryConsume(id, Time.time, action.cooldown))
         {
-            Collider c = overlapBuffer[i];
-            CharacterState victim = c.GetComponentInParent<CharacterState>();
-            if (victim == null || victim == state)
-                continue;
-
-            float distanceSq = (victim.transform.position - center).sqrMagnitude;
-            if (distanceSq < nearestDistanceSq)
-            {
-                nearest = victim;
-                nearestDistanceSq = distanceSq;
-            }
+            if (id == CombatActionId.BasicPunch)
+                LastPunchRejectedTime = Time.time;
+            return false;
         }
 
+        Vector3 lockedDirection = ResolveCombatDirection(actionDirection);
+        if (Authority.Submit(kind, lockedDirection, actionDirection) != CombatSubmitResult.ResolveHere)
+            return true;
+
+        CharacterState nearest = Targeting.FindNearest(transform.position + lockedDirection * action.range, action.radius);
         if (nearest != null)
-            Hit(nearest, CombatActionKind.CrossPunch);
+            Hit(nearest, kind);
+        return true;
     }
 
     public bool TryCrossPunch(Vector3 actionDirection)
     {
-        if (state != null && (state.IsStunned || state.IsGrabRestricted))
-            return false;
-        if (locomotion != null && locomotion.IsDodging)
+        if (!CanAct)
             return false;
         if (!Config.TryGetAction(CombatActionId.CrossPunch, out _) || !IsCrossPunchReady)
             return false;
@@ -260,9 +221,7 @@ public class CombatController : MonoBehaviour, ICombatLocalEffects, IMatchResett
 
     public bool TrySlideTackle(Vector3 actionDirection)
     {
-        if (state != null && (state.IsStunned || state.IsGrabRestricted))
-            return false;
-        if (locomotion != null && locomotion.IsDodging)
+        if (!CanAct)
             return false;
         if (!IsSlideReady)
             return false;
@@ -273,9 +232,7 @@ public class CombatController : MonoBehaviour, ICombatLocalEffects, IMatchResett
 
     public void SlideTackle(Vector3 actionDirection)
     {
-        if (state != null && (state.IsStunned || state.IsGrabRestricted))
-            return;
-        if (locomotion != null && locomotion.IsDodging)
+        if (!CanAct)
             return;
 
         CombatConfig.TackleSettings tackle = Config.Tackle;
@@ -330,10 +287,10 @@ public class CombatController : MonoBehaviour, ICombatLocalEffects, IMatchResett
         if (Time.time >= slideActiveUntil)
             return;
 
-        int count = Physics.OverlapSphereNonAlloc(transform.position, Config.Tackle.hitRadius, overlapBuffer);
+        int count = Physics.OverlapSphereNonAlloc(transform.position, Config.Tackle.hitRadius, slideOverlapBuffer);
         for (int i = 0; i < count; i++)
         {
-            Collider c = overlapBuffer[i];
+            Collider c = slideOverlapBuffer[i];
             CharacterState victim = c.GetComponentInParent<CharacterState>();
             if (victim != null && victim != state && !hitThisSlide.Contains(victim))
             {
@@ -362,7 +319,7 @@ public class CombatController : MonoBehaviour, ICombatLocalEffects, IMatchResett
 
     public bool TryGrab(Vector3 actionDirection)
     {
-        if (state == null || state.IsStunned || state.IsGrabRestricted || locomotion != null && locomotion.IsDodging)
+        if (state == null || !CanAct)
             return false;
 
         Vector3 lockedDirection = ResolveCombatDirection(actionDirection);
@@ -413,7 +370,7 @@ public class CombatController : MonoBehaviour, ICombatLocalEffects, IMatchResett
     {
         if (target == null
             || kind != CombatActionKind.Punch && kind != CombatActionKind.SlideTackle && kind != CombatActionKind.CrossPunch
-            || state == null || state.IsStunned || state.IsGrabRestricted || (locomotion != null && locomotion.IsDodging))
+            || state == null || !CanAct)
         {
             return false;
         }
@@ -453,77 +410,8 @@ public class CombatController : MonoBehaviour, ICombatLocalEffects, IMatchResett
             Instantiate(slideDustPrefab, transform.position + Vector3.down, Quaternion.identity, transform);
     }
 
-    public static Vector3 CorrectActionDirectionTowardTarget(
-        Vector3 origin,
-        Vector3 intendedDirection,
-        Vector3 targetPosition,
-        float maxAngle,
-        float strength)
-    {
-        Vector3 intended = CharacterMovementUtility.NormalizePlanar(intendedDirection);
-        if (intended.sqrMagnitude < 0.0001f)
-            intended = Vector3.forward;
-
-        Vector3 toTarget = targetPosition - origin;
-        toTarget.y = 0f;
-        if (toTarget.sqrMagnitude < 0.0001f)
-            return intended;
-
-        Vector3 targetDirection = toTarget.normalized;
-        float angle = Vector3.Angle(intended, targetDirection);
-        if (angle > maxAngle)
-            return intended;
-
-        return Vector3.Slerp(intended, targetDirection, Mathf.Clamp01(strength)).normalized;
-    }
-
-    private Vector3 ResolveCombatDirection(Vector3 requestedDirection)
-    {
-        Vector3 direction = CharacterMovementUtility.NormalizePlanar(requestedDirection);
-        if (direction.sqrMagnitude < 0.0001f)
-            direction = CharacterMovementUtility.ResolveActionDirection(false, Vector3.zero, transform.forward);
-
-        CharacterState target = FindForwardAssistTarget(direction);
-        if (target == null)
-            return direction;
-
-        CombatConfig.AssistSettings assist = Config.Assist;
-        return CorrectActionDirectionTowardTarget(
-            transform.position,
-            direction,
-            target.transform.position,
-            assist.forwardAutoAimAngle,
-            assist.forwardAutoAimStrength);
-    }
-
-    private CharacterState FindForwardAssistTarget(Vector3 direction)
-    {
-        CombatConfig.AssistSettings assist = Config.Assist;
-        Collider[] cols = Physics.OverlapSphere(transform.position, Mathf.Max(0.01f, assist.forwardAutoAimRange));
-        CharacterState best = null;
-        float bestAngle = float.PositiveInfinity;
-
-        foreach (Collider c in cols)
-        {
-            CharacterState candidate = c.GetComponentInParent<CharacterState>();
-            if (candidate == null || candidate == state)
-                continue;
-
-            Vector3 toCandidate = candidate.transform.position - transform.position;
-            toCandidate.y = 0f;
-            if (toCandidate.sqrMagnitude < 0.0001f)
-                continue;
-
-            float angle = Vector3.Angle(direction, toCandidate.normalized);
-            if (angle <= assist.forwardAutoAimAngle && angle < bestAngle)
-            {
-                best = candidate;
-                bestAngle = angle;
-            }
-        }
-
-        return best;
-    }
+    private Vector3 ResolveCombatDirection(Vector3 requestedDirection) =>
+        Targeting.ResolveDirection(requestedDirection, Config.Assist);
 
     // 이 클라이언트가 판정할 때(오프라인/호스트) 공격자 쪽에서 피격을 적용한다.
     private CombatHitOutcome Hit(CharacterState victim, CombatActionKind kind)
@@ -557,29 +445,14 @@ public class CombatController : MonoBehaviour, ICombatLocalEffects, IMatchResett
     private static void ReleaseHitBall(PlayerBallHandler handler, Vector3 direction, float force) =>
         handler.ForceRelease(CombatHitRules.GetBallReleaseImpulse(direction, force));
 
+    /// <summary>파워 스턴은 기본 펀치의 사거리와 반경으로 대상을 찾는다.</summary>
     private bool TryFindPowerStunTarget(Vector3 direction, out CharacterState target)
     {
         target = null;
         if (!Config.TryGetAction(CombatActionId.BasicPunch, out CombatActionDefinition punch))
             return false;
 
-        Vector3 center = transform.position + direction * punch.range;
-        int count = Physics.OverlapSphereNonAlloc(center, punch.radius, overlapBuffer);
-        float nearestDistanceSq = float.PositiveInfinity;
-        for (int i = 0; i < count; i++)
-        {
-            CharacterState candidate = overlapBuffer[i].GetComponentInParent<CharacterState>();
-            if (candidate == null || candidate == state)
-                continue;
-
-            float distanceSq = (candidate.transform.position - center).sqrMagnitude;
-            if (distanceSq < nearestDistanceSq)
-            {
-                target = candidate;
-                nearestDistanceSq = distanceSq;
-            }
-        }
-
+        target = Targeting.FindNearest(transform.position + direction * punch.range, punch.radius);
         return target != null;
     }
 

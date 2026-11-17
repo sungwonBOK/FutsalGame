@@ -170,7 +170,7 @@ public class CameraInputDirectionTests
     [Test]
     public void CorrectActionDirectionTowardTarget_OnlyWeaklyAdjustsForwardOpponent()
     {
-        Vector3 corrected = CombatController.CorrectActionDirectionTowardTarget(
+        Vector3 corrected = CombatTargeting.CorrectTowardTarget(
             origin: Vector3.zero,
             intendedDirection: Vector3.forward,
             targetPosition: new Vector3(0.5f, 0f, 2f),
