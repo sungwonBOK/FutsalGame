@@ -13,6 +13,12 @@
 - Unity EditMode 210개와 Windows 개발 빌드가 통과했다. 같은 PC의 별도 Windows 실행 파일에서 사람 1명 + AI 3명의 공 획득·드리블·슛과 사람 1대1의 게스트 슛, 호스트 태클로 인한 게스트의 공 방출, 득점 동기화, 킥오프 공 리셋을 확인했다. 득점 테스트는 공을 골 트리거에 배치해 실행했다.
 - 물리적으로 분리된 두 PC의 온라인 방에서 공 경합과 태클, 차지 슛·패스의 체감 지연을 확인해야 한다.
 
+## 2026-11-13 창고형 풋살장 프리뷰
+
+- `Assets/_Game/Scenes/WarehouseArenaPreview.unity`의 창고형 코트는 72×36m 테스트 크기다. `Arena Geometry`의 X/Z 스케일을 조절하면 36×18m 원본 모델과 바닥·벽 충돌체가 함께 변경된다. 모델은 `Assets/_Game/Environment/WarehouseArena/WarehouseArena.fbx`, Blender 원본은 `ArtSource/Maps/WarehouseArena_Blockout.blend`에 있다.
+- 프리뷰는 `SampleScene`을 복제하여 기존 바닥·벽 충돌체, 골대 프레임과 득점 트리거를 사용한다. 빌드 설정은 `SampleScene`을 가리킨다.
+- 골대 입구는 코트 중앙 기준 X=±30m이며 기둥 중심 간격은 9m, 크로스바 중심 높이는 2.6m다. 코트 크기를 다시 조절할 때 골대 프레임·그물·득점 트리거·조준 기준점과 조명 배치를 함께 확인한다. 킥오프 및 자동 스폰 위치는 기존 값을 사용한다.
+
 ## 2026-08-13 Direct WebRTC P2P replacement
 
 - The legacy `ExperimentalNet/P2P` coordinator, registry, four-channel gameplay path, reconnect/recovery path, and setup signaling have been removed. MPS/NGO provides room state, addressed signaling relay, and host-owned ball and match state.
