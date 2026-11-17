@@ -77,6 +77,7 @@ Assets/
   - 경기 상태, 점수, 시간, 득점, 리셋
   - 네트워크 경계: 이 폴더는 `ExperimentalNet` 타입을 참조하지 않는다. 경기 흐름 권한은 `IMatchNetwork`(`NetworkMatchState`), 선수 킥오프 리셋 지시는 `IKickoffResetRelay`(`NetworkPlayerAgent`)로 받는다.
   - 리셋 규칙: 경기 리셋 때 지워야 할 상태를 가진 컴포넌트는 `IMatchResettable`을 구현한다. `GameManager`는 `MatchReset.Apply`로 선수 오브젝트를 통째로 리셋하며 각 시스템 타입을 알지 않는다.
+  - 위치 리셋: 선수·공을 시작 위치로 되돌리는 일과 리셋 대상 목록은 `KickoffResetter`가 맡고, `GameManager`는 경기 흐름(언제 리셋할지)만 정한다.
 
 - `Characters/`
   - 캐릭터 이동, 상태, 애니메이션 연동
@@ -90,6 +91,7 @@ Assets/
     - `BallController`: 실제 현재 소유자, Rigidbody/Collider 상태, 소유 해제와 자유 공 물리의 단일 권한
     - `BallPossessionController`: 플레이어별 초기 획득, 사거리 내 재획득, 재획득 지연, 해제 시각, 소유 정리 규칙
     - `PlayerBallHandler`: 기존 AI, Input, Combat, UI, Match 호출자를 위한 호환 facade. 현재는 소유 위임과 함께 차징, 슛, 드리블 위치, 연출도 담당한다.
+    - `PlayerBallNetworkRelay`: `PlayerBallHandler`의 온라인 중계(동작 전송, 스프린트 변화 감지, 원격 스프린트 상태, 킥 방송, 원격 속도). 네트워크 예외를 여기서 흡수한다.
   - 목표 구조 (필요성이 확인될 때만 다음 작업으로 진행)
     - `BallInteractionController`: 차징, 슛/패스 힘 계산, 드리블 위치, 슛 연출을 `PlayerBallHandler`에서 분리한다.
     - `PlayerBallHandler`: `CurrentOwner`, `HasBall`, `Shoot`, `ForceRelease`, `ClearPossession`, `IsCharging`, `ChargeAmount01` API를 유지하며 possession/interaction 내부로 위임한다.
@@ -103,6 +105,7 @@ Assets/
   - 권한 경계: `ICombatAuthority`는 내가 시작하는 전투 동작의 판정 경로와 연출 책임을 맡는다. `CombatRoutePolicy`는 경로를 고르는 순수 규칙이고, `OfflineCombatAuthority`는 기본 구현이다. `Combat/` 코드는 RPC나 P2P를 직접 호출하지 않는다.
   - 네트워크 구현인 `NetworkCombatAuthority`는 `ExperimentalNet/Combat/`에 두고, `NetworkPlayerAgent`가 스폰 시 주입한다.
   - 다른 플레이어에게서 온 전투 메시지(직접 P2P 수신, 확정 피격, AI 접촉)는 `ExperimentalNet/Combat/NetworkCombatReceiver`가 처리한다. `Combat/` 폴더는 `ExperimentalNet` 타입을 참조하지 않는다.
+  - 대상 찾기: `CombatTargeting`이 사거리 안 가장 가까운 상대 찾기와 조준 보정의 단일 출처다. 물리 조회는 공용 NonAlloc 버퍼를 쓴다.
   - 피격 규칙: `CombatHitRules`가 동작별 피격 프로필, 막기 → 회피 판정, 피격 방향 계산의 단일 출처다. 오프라인과 직접 P2P는 적용 단계만 각자 처리한다.
   - `CombatActionKind`는 모든 경로(NGO RPC, 직접 P2P 패킷)가 직렬화하는 유일한 동작 enum이다. 값은 맨 뒤에만 추가한다.
 

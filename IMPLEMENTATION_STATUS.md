@@ -5,6 +5,16 @@
 
 현재 체크아웃 기준의 구현 상태만 기록한다. 세부 설계나 작업 이력은 이 문서에 길게 누적하지 않는다.
 
+## 2026-11-17 AI 경고·이름 정리와 큰 파일 나누기
+
+- AI: `SimpleAIController`는 생성 직후가 아니라 공격 골대가 실제로 필요한 순간에도 없을 때만 한 번 경고한다. 온라인 AI가 스폰 직후 `ConfigureGoals`로 골대를 받기 전에 찍히던 잘못된 경고(경기마다 양쪽 7회)가 사라진다.
+- 이름: 게임 폴더에 남은 전송 방식 이름을 바꿨다. `CharacterState.ApplySelfResolvedHit`(이전 `ApplyDirectP2pHit`), `GrabController.BeginResolvedGrab`(이전 `BeginP2pSession`).
+- `CombatController`(602 → 475줄): 대상 찾기·조준 보정을 `Combat/CombatTargeting`으로 분리. 조준 보정이 동작마다 배열을 새로 만들던 `Physics.OverlapSphere`를 공용 NonAlloc 버퍼로 바꿨다. 펀치·크로스 펀치는 `PerformMelee` 하나로, 반복되던 행동 가능 검사는 `CanAct`로 합쳤다.
+- `GameManager`(546 → 393줄): 선수 등록 목록·선수/공 시작 위치 리셋·킥오프 리셋 지시·공 높이 안전망을 `Match/KickoffResetter`로 분리. `GameManager`는 경기 흐름과 리셋 시점만 정한다.
+- `PlayerBallHandler`(537 → 467줄): 네트워크 중계(보낸 스프린트 기억, 원격 스프린트 상태, 동작 종류 변환, 예외 처리된 네트워크 호출)를 `Ball/PlayerBallNetworkRelay`로 분리.
+- 새 클래스는 모두 일반 C# 클래스라 프리팹·씬 변경이 없다. 동작 변화 없음(AI 경고 시점 제외).
+- 검증: Unity Editor(Unity MCP) EditMode 전체 373/373 통과. 새 테스트는 `SimpleAIGoalWarningTests`, `CombatTargetingTests`, `KickoffResetterTests`, `PlayerBallNetworkRelayTests`. 빌드 수동 확인은 `BUILD_TEST.md`.
+
 ## 2026-11-17 경기 권한 경계
 
 - `ExperimentalNet` 바깥의 런타임 코드는 이제 네트워크 타입을 하나도 참조하지 않는다. 온라인 권한은 모두 인터페이스 주입으로 받는다.
