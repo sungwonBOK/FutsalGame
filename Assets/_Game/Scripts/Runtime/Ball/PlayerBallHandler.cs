@@ -1,11 +1,10 @@
-using System;
 using UnityEngine;
 
 /// <summary>
 /// 한 선수의 공 다루기(획득/드리블/패스/슛)를 담당한다.
 ///
 /// 온라인 경기에서는 공을 실제로 바꾸는 일은 서버만 한다(BallController가 막는다).
-/// 내가 조종하는 선수라면 "슛했다/패스했다" 같은 의도만 서버로 보내고(주입된 IPlayerBallNetwork),
+/// 내가 조종하는 선수라면 "슛했다/패스했다" 같은 의도만 서버로 보내고(<see cref="PlayerBallNetworkRelay"/>),
 /// 서버가 그 의도대로 공을 처리한 뒤 결과를 모두에게 복제한다.
 ///
 /// 차지 게이지처럼 눈으로 보이는 값은 응답을 기다리면 답답하므로 로컬에서도 같이 굴린다.
@@ -35,14 +34,13 @@ public class PlayerBallHandler : MonoBehaviour, IMatchResettable
     private BallPossessionController possession;
     private BallInteractionController interaction;
     private BallConfig runtimeConfig;
-    private IPlayerBallNetwork network;
-    private bool lastSentSprintHeld;   // 클라: 마지막으로 서버에 보낸 스프린트 상태
-    private bool lastSentBurstSprint;
-    private bool serverSprintHeld;     // 서버: 원격 선수가 스프린트를 누르고 있는지
-    private bool serverBurstSprint;
+    private PlayerBallNetworkRelay relay;
+
+    /// <summary>온라인 공 동작 중계. Awake 전에 주입돼도 안전하도록 처음 쓸 때 만든다.</summary>
+    private PlayerBallNetworkRelay Relay => relay ??= new PlayerBallNetworkRelay(this);
 
     /// <summary>내가 조종하지만 공 권한자는 아닌 경우 — 의도를 권한자로 보내야 한다.</summary>
-    private bool ForwardsToServer => network != null && network.ForwardsActions;
+    private bool ForwardsToServer => Relay.ForwardsActions;
     private bool CanInteract => isActiveAndEnabled && GameManager.PlayActive && (state == null || !state.IsStunned);
 
     public bool HasBall => possession != null && possession.HasBall;
@@ -85,7 +83,7 @@ public class PlayerBallHandler : MonoBehaviour, IMatchResettable
     }
 
     /// <summary>온라인 공 동작 경로를 주입한다. null이면 오프라인으로 돌아간다.</summary>
-    public void SetNetwork(IPlayerBallNetwork value) => network = value;
+    public void SetNetwork(IPlayerBallNetwork value) => Relay.SetNetwork(value);
 
     private void Start()
     {
@@ -164,8 +162,8 @@ public class PlayerBallHandler : MonoBehaviour, IMatchResettable
 
     public void StartCharge(BallChargeAction action)
     {
-        if (interaction != null && interaction.TryStartCharge(Time.time, action) && ForwardsToServer)
-            SendBallAction(ToChargeStartKind(action), transform.forward);
+        if (interaction != null && interaction.TryStartCharge(Time.time, action) && ForwardsToServer && ball != null)
+            Relay.SendChargeStart(action, transform.forward, ball.PossessionRevision);
     }
 
     public void ReleaseCharge(BallChargeAction action, Vector3 releaseDirection)
@@ -174,7 +172,7 @@ public class PlayerBallHandler : MonoBehaviour, IMatchResettable
         {
             if (HasBall && IsCharging)
             {
-                SendBallAction(ToChargeReleaseKind(action), releaseDirection);
+                Relay.SendChargeRelease(action, releaseDirection, ball.PossessionRevision);
                 PlayKickAnimation();
             }
             interaction?.CancelCharge(); // 로컬 게이지도 같이 내린다
@@ -202,14 +200,9 @@ public class PlayerBallHandler : MonoBehaviour, IMatchResettable
 
     public void SetSprintDribbleInput(bool held, Vector3 actionDirection, bool burstSprint = false)
     {
-        // 매 프레임 방향까지 보내면 낭비라, 눌림/폭발 상태가 바뀔 때만 알린다.
-        // 서버는 복제된 캐릭터 방향을 대신 쓴다.
-        if (ForwardsToServer && (held != lastSentSprintHeld || burstSprint != lastSentBurstSprint))
-        {
-            lastSentSprintHeld = held;
-            lastSentBurstSprint = burstSprint;
-            SendBallAction(ResolveSprintKind(held, burstSprint), actionDirection);
-        }
+        // 매 프레임 방향까지 보내면 낭비라, 눌림/폭발 상태가 바뀔 때만 알린다(서버는 복제된 캐릭터 방향을 쓴다).
+        if (ForwardsToServer)
+            Relay.SendSprintIfChanged(held, burstSprint, actionDirection, PossessionRevision);
 
         if (interaction != null)
             interaction.SetSprintInput(held, actionDirection, burstSprint);
@@ -262,37 +255,15 @@ public class PlayerBallHandler : MonoBehaviour, IMatchResettable
     /// </summary>
     private void RefreshRemoteSprintDirection()
     {
-        if (interaction == null) return;
-        if (network == null || !network.RefreshesRemoteSprint) return;
+        if (interaction == null || !Relay.RefreshesRemoteSprint) return;
 
-        interaction.SetSprintInput(serverSprintHeld, transform.forward, serverBurstSprint);
+        interaction.SetSprintInput(Relay.RemoteSprintHeld, transform.forward, Relay.RemoteBurstSprint);
     }
-
-    private static BallActionKind ResolveSprintKind(bool held, bool burstSprint)
-    {
-        if (!held) return BallActionKind.SprintDribbleOff;
-        return burstSprint ? BallActionKind.SprintDribbleBurstOn : BallActionKind.SprintDribbleOn;
-    }
-
-    private static BallActionKind ToChargeStartKind(BallChargeAction action) =>
-        action == BallChargeAction.Pass ? BallActionKind.StartChargePass : BallActionKind.StartChargeShot;
-
-    private static BallActionKind ToChargeReleaseKind(BallChargeAction action) =>
-        action == BallChargeAction.Pass ? BallActionKind.ReleaseChargePass : BallActionKind.ReleaseChargeShot;
 
     private void SendBallAction(BallActionKind kind, Vector3 direction)
     {
-        if (network == null || ball == null)
-            return;
-        try
-        {
-            network.SendAction(kind, direction, ball.PossessionRevision);
-        }
-        catch (Exception error)
-        {
-            // 전송 실패는 이 입력 하나만 잃는다. 공 상태는 권한자가 정하므로 로컬에서 바꾸지 않는다.
-            Debug.LogException(error, this);
-        }
+        if (ball != null)
+            Relay.Send(kind, direction, ball.PossessionRevision);
     }
 
     /// <summary>
@@ -304,10 +275,15 @@ public class PlayerBallHandler : MonoBehaviour, IMatchResettable
         if (ball == null || !ball.HasAuthority || !isActiveAndEnabled)
             return;
 
-        // Sprint input can arrive before the player acquires the ball.
-        bool isSprintInput = kind == BallActionKind.SprintDribbleOn
-            || kind == BallActionKind.SprintDribbleBurstOn || kind == BallActionKind.SprintDribbleOff;
-        if (!isSprintInput && (!CanInteract || !OwnsPossession(possessionRevision)))
+        // 스프린트 입력은 공을 잡기 전에도 올 수 있다.
+        if (PlayerBallNetworkRelay.IsSprintInput(kind))
+        {
+            Relay.RecordRemoteSprint(kind);
+            SetSprintDribbleInput(Relay.RemoteSprintHeld, direction, Relay.RemoteBurstSprint);
+            return;
+        }
+
+        if (!CanInteract || !OwnsPossession(possessionRevision))
             return;
 
         switch (kind)
@@ -320,18 +296,6 @@ public class PlayerBallHandler : MonoBehaviour, IMatchResettable
             case BallActionKind.ReleaseChargeShot: ReleaseCharge(BallChargeAction.Shot, direction); break;
             case BallActionKind.ReleaseChargePass: ReleaseCharge(BallChargeAction.Pass, direction); break;
             case BallActionKind.CancelCharge: CancelCharge(); break;
-            case BallActionKind.SprintDribbleOn:
-                serverSprintHeld = true; serverBurstSprint = false;
-                SetSprintDribbleInput(true, direction);
-                break;
-            case BallActionKind.SprintDribbleBurstOn:
-                serverSprintHeld = true; serverBurstSprint = true;
-                SetSprintDribbleInput(true, direction, burstSprint: true);
-                break;
-            case BallActionKind.SprintDribbleOff:
-                serverSprintHeld = false; serverBurstSprint = false;
-                SetSprintDribbleInput(false, direction);
-                break;
         }
     }
 
@@ -386,8 +350,7 @@ public class PlayerBallHandler : MonoBehaviour, IMatchResettable
 
     public void ResetBallInput()
     {
-        lastSentSprintHeld = lastSentBurstSprint = false;
-        serverSprintHeld = serverBurstSprint = false;
+        Relay.ClearInputMemory();
         if (interaction != null)
             interaction.CancelAll();
     }
@@ -443,24 +406,9 @@ public class PlayerBallHandler : MonoBehaviour, IMatchResettable
     /// </summary>
     private void PresentCommittedKick(Vector3 direction, bool shot)
     {
-        if (!TryBroadcastKick(direction, shot))
+        // 공은 이미 찼다. 방송하지 않았거나 실패했으면 적어도 이 화면에서는 연출을 보여준다.
+        if (!Relay.TryBroadcastKick(direction, shot))
             PlayCommittedKickLocal(direction, shot, playAnimation: true);
-    }
-
-    private bool TryBroadcastKick(Vector3 direction, bool shot)
-    {
-        if (network == null)
-            return false;
-        try
-        {
-            return network.TryBroadcastKick(direction, shot);
-        }
-        catch (Exception error)
-        {
-            // 공은 이미 찼다. 방송이 실패하면 적어도 이 화면에서는 연출을 보여준다.
-            Debug.LogException(error, this);
-            return false;
-        }
     }
 
     private void PlayKickAnimation() => anim?.PlayShoot();
@@ -476,7 +424,7 @@ public class PlayerBallHandler : MonoBehaviour, IMatchResettable
             Instantiate(shootEffectPrefab, ball.transform.position, Quaternion.LookRotation(direction));
         if (AudioManager.Instance != null)
             AudioManager.Instance.PlayShoot();
-        if (actionCamera != null && (network == null || network.IsLocalViewer))
+        if (actionCamera != null && Relay.IsLocalViewer)
             actionCamera.PlayShootShake();
     }
 
@@ -510,28 +458,10 @@ public class PlayerBallHandler : MonoBehaviour, IMatchResettable
         if (ownerBody != null)
         {
             Vector3 inheritedVelocity = ownerBody.linearVelocity;
-            if (TryGetRemoteVelocity(out Vector3 remoteVelocity))
+            if (Relay.TryGetRemoteVelocity(out Vector3 remoteVelocity))
                 inheritedVelocity = remoteVelocity;
             inheritedVelocity.y = 0f;
             ball.AddReleaseVelocity(inheritedVelocity * Config.ShotMomentumInherit);
-        }
-    }
-
-    private bool TryGetRemoteVelocity(out Vector3 velocity)
-    {
-        velocity = default;
-        if (network == null)
-            return false;
-        try
-        {
-            return network.TryGetRemoteVelocity(out velocity);
-        }
-        catch (Exception error)
-        {
-            // 관성을 못 실어도 슛은 나간다.
-            Debug.LogException(error, this);
-            velocity = default;
-            return false;
         }
     }
 }
