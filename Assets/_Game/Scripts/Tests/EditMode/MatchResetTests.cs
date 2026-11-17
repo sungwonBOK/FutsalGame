@@ -122,7 +122,6 @@ public class MatchResetTests
 
         try
         {
-            GameManager manager = managerObject.AddComponent<GameManager>();
             player.AddComponent<Rigidbody>();
             player.AddComponent<CharacterState>();
             CharacterMotor motor = player.AddComponent<CharacterMotor>();
@@ -131,7 +130,9 @@ public class MatchResetTests
             InvokePrivate(locomotion, "Awake");
             Assert.That(locomotion.TryDodge(Vector3.right), Is.True);
 
-            InvokePrivate(manager, "ResetCharacter", player.transform, Vector3.zero, Quaternion.identity);
+            KickoffResetter resetter = new KickoffResetter(null);
+            resetter.Register(player.transform, Vector3.zero, Quaternion.identity);
+            resetter.ResetCharacters();
 
             Assert.That(locomotion.Stamina01, Is.EqualTo(1f));
             Assert.That(locomotion.IsDodging, Is.False);

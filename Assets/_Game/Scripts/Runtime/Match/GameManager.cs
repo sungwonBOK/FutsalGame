@@ -1,12 +1,13 @@
 using System;
 using System.Collections;
-using System.Collections.Generic;
 using UnityEngine;
 
 /// <summary>
 /// 경기 전체 흐름(게임 루프)을 총괄한다.
 /// 상태: Kickoff(카운트다운) → Playing(진행) → GameOver(종료). Pause 액션으로 일시정지/재개.
 /// 점수·타이머·승패를 관리하고, 각 상태에 맞춰 PlayActive로 입력·AI·공 소유를 잠그거나 푼다.
+///
+/// 선수·공을 시작 위치로 되돌리는 일은 <see cref="KickoffResetter"/>가 하고, 이 클래스는 언제 리셋할지만 정한다.
 ///
 /// 표현(UI)은 이 매니저가 직접 그리지 않는다 — MatchUI가 아래 공개 상태
 /// (State/PlayerScore/OpponentScore/TimeRemaining/CenterMessage/IsPaused)를 읽어 담당한다.
@@ -70,28 +71,11 @@ public class GameManager : MonoBehaviour
     /// <summary>화면 중앙에 크게 표시할 메시지(카운트다운/GOAL!/결과). 빈 문자열이면 표시하지 않는다.</summary>
     public string CenterMessage { get; private set; } = "";
 
-    // 시작 상태 저장 (리셋용)
-    private Vector3 ballStart;
-    private Collider ballCollider;
-    private BallController ballController;
     private IMatchNetwork network;
+    private KickoffResetter resetter;
 
-    /// <summary>리셋 대상 캐릭터와 그 시작 위치. 오프라인은 씬 배치분, 온라인은 스폰된 선수들이 등록된다.</summary>
-    private readonly struct RegisteredCharacter
-    {
-        public readonly Transform Target;
-        public readonly Vector3 StartPosition;
-        public readonly Quaternion StartRotation;
-
-        public RegisteredCharacter(Transform target, Vector3 startPosition, Quaternion startRotation)
-        {
-            Target = target;
-            StartPosition = startPosition;
-            StartRotation = startRotation;
-        }
-    }
-
-    private readonly List<RegisteredCharacter> registeredCharacters = new List<RegisteredCharacter>();
+    /// <summary>선수·공 리셋. Awake 전에 선수가 등록돼도 안전하도록 처음 쓸 때 만든다.</summary>
+    private KickoffResetter Resetter => resetter ??= new KickoffResetter(ball);
 
     private ThirdPersonActionCamera actionCamera;
     private bool scoringLocked; // 한 골에 대한 중복 처리 방지
@@ -110,22 +94,16 @@ public class GameManager : MonoBehaviour
             GameObject b = GameObject.Find("Ball");
             if (b != null) ball = b.GetComponent<Rigidbody>();
         }
-        if (ball != null)
-        {
-            ballCollider = ball.GetComponent<Collider>();
-            ballController = ball.GetComponent<BallController>();
-        }
+        resetter = new KickoffResetter(ball);
         if (Camera.main != null) actionCamera = Camera.main.GetComponent<ThirdPersonActionCamera>();
     }
 
     private void Start()
     {
-        // 시작 위치/회전 저장 (리셋에 사용).
-        if (ball != null) ballStart = ball.position;
-
-        // 씬에 미리 배치된 캐릭터를 리셋 대상으로 등록한다(오프라인 경기 경로).
-        RegisterCharacter(player);
-        RegisterCharacter(opponent);
+        // 공 시작 위치를 기억하고, 씬에 미리 배치된 캐릭터를 리셋 대상으로 등록한다(오프라인 경기 경로).
+        Resetter.CaptureBallStart();
+        Resetter.Register(player);
+        Resetter.Register(opponent);
 
         if (autoStartMatch)
             StartCoroutine(NewMatchRoutine());
@@ -173,8 +151,6 @@ public class GameManager : MonoBehaviour
         }
     }
 
-    private bool BallHasAuthority => ballController == null || ballController.HasAuthority;
-
     /// <summary>온라인 경기 흐름을 주입한다. null이면 오프라인으로 돌아간다.</summary>
     public void SetNetwork(IMatchNetwork value) => network = value;
 
@@ -210,7 +186,7 @@ public class GameManager : MonoBehaviour
         // 경기 시간은 Playing 중에만 흐른다. (일시정지 시 timeScale=0이라 deltaTime=0이지만 상태로도 이중 차단.)
         if (State == MatchState.Playing && !IsPaused)
         {
-            EnforceBallHeightLimits();
+            Resetter.EnforceBallHeightLimits(ballMinHeight, ballMaxHeight);
             TimeRemaining -= Time.deltaTime;
             if (TimeRemaining <= 0f)
             {
@@ -278,7 +254,7 @@ public class GameManager : MonoBehaviour
         OpponentScore = 0;
         TimeRemaining = matchDuration;
         scoringLocked = false;
-        ResetRegisteredCharacters(MatchResetScope.NewMatch);
+        Resetter.ApplyToAll(MatchResetScope.NewMatch);
 
         yield return StartCoroutine(KickoffRoutine());
     }
@@ -289,8 +265,8 @@ public class GameManager : MonoBehaviour
         State = MatchState.Kickoff;
         RefreshPlayActive();
 
-        ResetCharacters();
-        ResetBall();
+        Resetter.ResetCharacters();
+        Resetter.ResetBall();
 
         for (int n = countdownFrom; n >= 1; n--)
         {
@@ -364,9 +340,9 @@ public class GameManager : MonoBehaviour
         RefreshPlayActive();
 
         CenterMessage = "GOAL!";
-        ResetCharacters();                                    // 캐릭터는 즉시 시작 위치로
+        Resetter.ResetCharacters();                           // 캐릭터는 즉시 시작 위치로
         yield return new WaitForSeconds(netCelebrationDelay); // 공이 네트로 날아가 펄럭이는 시간
-        ResetBall();                                          // 그 다음 공을 중앙으로
+        Resetter.ResetBall();                                 // 그 다음 공을 중앙으로
 
         float remain = goalFlashDuration - netCelebrationDelay;
         if (remain > 0f) yield return new WaitForSeconds(remain);
@@ -385,8 +361,8 @@ public class GameManager : MonoBehaviour
         Time.timeScale = 1f;
         RefreshPlayActive();
 
-        ResetCharacters();
-        ResetBall();
+        Resetter.ResetCharacters();
+        Resetter.ResetBall();
 
         string result;
         if (PlayerScore > OpponentScore) result = "PLAYER WINS!";
@@ -396,146 +372,17 @@ public class GameManager : MonoBehaviour
         CenterMessage = result + "\n(R: 재시작)";
     }
 
-    // --- 리셋 유틸 (기존 로직 유지) ---
-
-    /// <summary>공을 소유 해제하고 중앙으로 되돌린다(속도 0).</summary>
-    private void ResetBall()
-    {
-        if (!BallHasAuthority)
-            return;
-
-        if (ballController != null)
-        {
-            ballController.ResetTo(ballStart, ball.rotation);
-            return;
-        }
-
-        PlayerBallHandler.ClearPossession();
-        if (ball != null)
-        {
-            if (ballCollider != null) ballCollider.enabled = true;
-            ball.isKinematic = false;
-            ball.linearVelocity = Vector3.zero;
-            ball.angularVelocity = Vector3.zero;
-            ball.position = ballStart;
-            ball.transform.position = ballStart;
-        }
-    }
-
-    private void EnforceBallHeightLimits()
-    {
-        if (!BallHasAuthority)
-            return;
-
-        if (ball == null || PlayerBallHandler.CurrentOwner != null)
-            return;
-
-        // 수평 경계는 코트 벽이 처리하고, 높이 제한을 벗어난 공만 복구한다.
-        float height = ball.position.y;
-        if (height < ballMinHeight || height > ballMaxHeight)
-            ResetBall();
-    }
-
-    /// <summary>등록된 모든 캐릭터를 시작 위치로 되돌린다.</summary>
-    private void ResetCharacters()
-    {
-        for (int i = registeredCharacters.Count - 1; i >= 0; i--)
-        {
-            RegisteredCharacter entry = registeredCharacters[i];
-            if (entry.Target == null)
-            {
-                registeredCharacters.RemoveAt(i); // 파괴된(디스폰된) 선수 정리
-                continue;
-            }
-            ResetCharacter(entry.Target, entry.StartPosition, entry.StartRotation);
-        }
-    }
-
-    /// <summary>현재 위치를 시작 위치로 삼아 리셋 대상에 등록한다(씬 배치 캐릭터용).</summary>
-    private void RegisterCharacter(Transform target)
-    {
-        if (target != null)
-            RegisterCharacter(target, target.position, target.rotation);
-    }
+    // --- 리셋 대상 등록 ---
 
     /// <summary>
     /// 리셋(킥오프/득점 후) 대상으로 캐릭터를 등록한다.
     /// 네트워크로 스폰된 선수가 자신의 스폰 위치와 함께 호출한다.
     /// </summary>
-    public void RegisterCharacter(Transform target, Vector3 startPosition, Quaternion startRotation)
-    {
-        if (target == null) return;
-
-        for (int i = 0; i < registeredCharacters.Count; i++)
-            if (registeredCharacters[i].Target == target) return; // 중복 등록 방지
-
-        registeredCharacters.Add(new RegisteredCharacter(target, startPosition, startRotation));
-    }
+    public void RegisterCharacter(Transform target, Vector3 startPosition, Quaternion startRotation) =>
+        Resetter.Register(target, startPosition, startRotation);
 
     /// <summary>디스폰/파괴된 캐릭터를 리셋 대상에서 제거한다.</summary>
-    public void UnregisterCharacter(Transform target)
-    {
-        if (target == null) return;
-
-        for (int i = registeredCharacters.Count - 1; i >= 0; i--)
-            if (registeredCharacters[i].Target == target)
-                registeredCharacters.RemoveAt(i);
-    }
-
-    private void ResetCharacter(Transform t, Vector3 pos, Quaternion rot)
-    {
-        if (t == null) return;
-
-        // 네트워크 선수는 이동 권한이 소유자에게 있으므로 여기서 직접 옮기면 곧 덮어써진다.
-        // 소유자에게 이동을 지시하고, 소유자 쪽 상태(스태미나, 쿨다운 등)도 소유자가 같은 리셋을 실행한다.
-        if (!TryRelayKickoffReset(t, pos, rot))
-            ApplyTransformReset(t, pos, rot);
-
-        MatchReset.Apply(t.gameObject, MatchResetScope.Kickoff);
-    }
-
-    private bool TryRelayKickoffReset(Transform t, Vector3 pos, Quaternion rot)
-    {
-        if (!t.TryGetComponent(out IKickoffResetRelay relay))
-            return false;
-        try
-        {
-            return relay.TryRequestKickoffReset(pos, rot);
-        }
-        catch (Exception error)
-        {
-            // 지시가 실패하면 적어도 이 화면에서는 시작 위치로 되돌린다.
-            Debug.LogException(error, t);
-            return false;
-        }
-    }
-
-    private void ApplyTransformReset(Transform t, Vector3 pos, Quaternion rot)
-    {
-        Rigidbody rb = t.GetComponent<Rigidbody>();
-        if (rb != null)
-        {
-            rb.linearVelocity = Vector3.zero;
-            rb.angularVelocity = Vector3.zero;
-        }
-        t.position = pos;
-        t.rotation = rot;
-    }
-
-    /// <summary>등록된 모든 선수에게 리셋을 적용한다(위치는 건드리지 않는다).</summary>
-    private void ResetRegisteredCharacters(MatchResetScope scope)
-    {
-        for (int i = registeredCharacters.Count - 1; i >= 0; i--)
-        {
-            Transform target = registeredCharacters[i].Target;
-            if (target == null)
-            {
-                registeredCharacters.RemoveAt(i); // 파괴된(디스폰된) 선수 정리
-                continue;
-            }
-            MatchReset.Apply(target.gameObject, scope);
-        }
-    }
+    public void UnregisterCharacter(Transform target) => Resetter.Unregister(target);
 
     private void OnDestroy()
     {
