@@ -5,6 +5,15 @@
 
 현재 체크아웃 기준의 구현 상태만 기록한다. 세부 설계나 작업 이력은 이 문서에 길게 누적하지 않는다.
 
+## 2026-11-17 캐릭터 상태 권한 경계
+
+- `Characters/` 폴더는 더 이상 `ExperimentalNet` 타입을 참조하지 않는다.
+- `CharacterAnimator`는 P2P 연출 타입 대신 `Characters/CharacterActionPose`로 모션을 재생한다(`PlayActionPose`, `CancelActionPose`). P2P 동작 변환은 `P2pPresentationRouting.TryGetPose`가 하고, 알 수 없는 값(손상·새 버전 패킷)은 재생하지 않는다.
+- `CharacterState`의 기절 권한·넉백 전달·회피 무적 보고는 `Characters/ICharacterStateNetwork`로 분리했다. `NetworkPlayerAgent`가 스폰 때 `ExperimentalNet/NetworkCharacterStateLink`를 넣고 디스폰 때 뺀다. 주입이 없으면 오프라인으로 동작한다.
+- 예외 처리: 네트워크 호출은 로컬 기절·무적을 먼저 적용한 뒤 부르고, 예외가 나면 로그만 남긴다. 넉백 전달이 실패하면 로컬로 대신 밀지 않는다.
+- 동작 변화 없음. RFC: `docs/superpowers/specs/2026-11-17-character-state-authority-design.md`.
+- 검증: Unity Editor(Unity MCP) EditMode 전체 316/316 통과. 새 테스트는 `CharacterStateNetworkTests`와 `P2pPresentationDispatcherTests`의 포즈 변환. 온라인 피격 넉백과 게스트 회피 무적이 호스트 판정에서 인정되는지 다음 빌드에서 수동 확인해야 한다.
+
 ## 2026-11-17 경기 리셋 인터페이스
 
 - 킥오프·득점·종료 리셋은 `Match/IMatchResettable`(`ResetForMatch(MatchResetScope)`)을 구현한 컴포넌트가 스스로 처리한다. `Match/MatchReset.Apply`가 선수 오브젝트의 모든 구현을 부르고, 한 컴포넌트가 예외를 던져도 로그를 남기고 나머지를 계속 리셋한다.

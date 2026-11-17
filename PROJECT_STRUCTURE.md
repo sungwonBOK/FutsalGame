@@ -79,6 +79,7 @@ Assets/
 
 - `Characters/`
   - 캐릭터 이동, 상태, 애니메이션 연동
+  - 네트워크 경계: 이 폴더는 `ExperimentalNet` 타입을 참조하지 않는다. 온라인 권한은 `ICharacterStateNetwork` 주입으로 받고(`NetworkCharacterStateLink`), 원격 모션은 `CharacterActionPose`로 재생한다.
 
 - `Ball/`
   - 공 소유, 드리블, 슛/패스, 공 충돌 처리

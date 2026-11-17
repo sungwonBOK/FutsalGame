@@ -1,3 +1,4 @@
+using System;
 using UnityEngine;
 
 /// <summary>
@@ -5,16 +6,14 @@ using UnityEngine;
 /// 피격 시 넉백 임펄스를 주고 일정 시간 기절시킨다. 기절 중에는 다른 컴포넌트들이
 /// 이 상태(IsStunned)를 확인해 이동·전투·공 소유를 모두 막는다.
 ///
-/// 온라인 경기에서는 역할이 갈린다.
-///  - 기절 여부는 서버가 정하고 모두에게 복제된다(클라가 제멋대로 풀면 안 되므로).
-///  - 넉백은 이동이라 소유자만 적용할 수 있어, 서버가 소유자에게 밀어달라고 부탁한다.
-///  - 회피 무적은 소유자가 시작하므로, 소유자가 서버에 알려줘야 서버 판정에서도 인정된다.
+/// 온라인 경기에서 다른 프로세스와 나누는 권한(기절 관리, 넉백 전달, 무적 보고)은
+/// 주입된 <see cref="ICharacterStateNetwork"/>가 정한다. 주입이 없으면 오프라인으로 동작한다.
 /// </summary>
 [RequireComponent(typeof(Rigidbody))]
 public class CharacterState : MonoBehaviour, IMatchResettable
 {
     private Rigidbody rb;
-    private NetworkPlayerAgent netAgent;
+    private ICharacterStateNetwork network;
     private float stunUntil = -999f;
     private float invulnerableUntil = -999f;
     private bool usesDirectP2pStun;
@@ -30,19 +29,38 @@ public class CharacterState : MonoBehaviour, IMatchResettable
     public bool IsGrabRestricted => grabControl.RestrictsMovement;
     public float MovementMultiplier => grabControl.MovementMultiplier;
 
-    /// <summary>기절 시간을 직접 관리해도 되는지. 오프라인이면 항상, 온라인이면 서버만.</summary>
-    private bool HasStateAuthority => netAgent == null || !netAgent.IsSpawned || netAgent.IsServer;
+    /// <summary>기절 시간을 직접 관리해도 되는지. 오프라인이면 항상, 온라인이면 권한자만.</summary>
+    public bool HasStunAuthority
+    {
+        get
+        {
+            if (network == null)
+                return true;
+            try
+            {
+                return network.HasStunAuthority;
+            }
+            catch (Exception error)
+            {
+                // 판단할 수 없으면 기절을 풀지 않는다(권한자가 복제로 풀어 준다).
+                Debug.LogException(error, this);
+                return false;
+            }
+        }
+    }
+
+    /// <summary>온라인 권한을 주입한다. null이면 오프라인으로 돌아간다.</summary>
+    public void SetNetwork(ICharacterStateNetwork value) => network = value;
 
     private void Awake()
     {
         rb = GetComponent<Rigidbody>();
-        netAgent = GetComponent<NetworkPlayerAgent>();
     }
 
     private void Update()
     {
         // 기절이 풀리는 시점도 서버가 정한다. 클라는 복제받은 값을 따른다.
-        if (IsStunned && Time.time >= stunUntil && (HasStateAuthority || usesDirectP2pStun))
+        if (IsStunned && Time.time >= stunUntil && (usesDirectP2pStun || HasStunAuthority))
         {
             IsStunned = false;
             usesDirectP2pStun = false;
@@ -57,11 +75,25 @@ public class CharacterState : MonoBehaviour, IMatchResettable
     {
         ApplyConfirmedStun(stunDuration);
 
-        // 온라인에서는 이동 권한이 소유자에게 있어 서버가 직접 밀어도 곧 덮어써진다.
-        if (netAgent != null && netAgent.IsSpawned)
-            netAgent.ServerApplyKnockback(knockbackImpulse);
-        else
-            rb.AddForce(knockbackImpulse, ForceMode.Impulse);
+        // 온라인에서는 이동 권한이 소유자에게 있어 여기서 밀어도 곧 덮어써진다.
+        if (!TryRouteKnockback(knockbackImpulse))
+            ApplyKnockbackImpulse(knockbackImpulse);
+    }
+
+    private bool TryRouteKnockback(Vector3 impulse)
+    {
+        if (network == null)
+            return false;
+        try
+        {
+            return network.TryRouteKnockback(impulse);
+        }
+        catch (Exception error)
+        {
+            // 기절은 이미 적용됐다. 전달 실패를 로컬로 대신 밀면 온라인 위치가 어긋나므로 기록만 한다.
+            Debug.LogException(error, this);
+            return true;
+        }
     }
 
     public void ApplyConfirmedStun(float duration)
@@ -84,9 +116,17 @@ public class CharacterState : MonoBehaviour, IMatchResettable
     {
         ApplyInvulnerability(duration);
 
-        // 회피는 내 클라이언트에서 시작되므로, 서버가 모르면 무적이 무시된다.
-        if (netAgent != null && netAgent.IsSpawned && netAgent.IsOwner && !netAgent.IsServer)
-            netAgent.ReportInvulnerabilityRpc(duration);
+        // 회피는 내 클라이언트에서 시작되므로, 판정 권한자가 모르면 무적이 무시된다.
+        if (network == null)
+            return;
+        try
+        {
+            network.ReportInvulnerability(duration);
+        }
+        catch (Exception error)
+        {
+            Debug.LogException(error, this);
+        }
     }
 
     /// <summary>네트워크로 전달받은 무적을 적용한다(다시 알리지 않는다).</summary>

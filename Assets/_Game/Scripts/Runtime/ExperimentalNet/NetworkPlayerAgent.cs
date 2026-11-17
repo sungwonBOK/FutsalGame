@@ -112,6 +112,8 @@ public class NetworkPlayerAgent : NetworkBehaviour
         // 전투 동작의 판정 경로(호스트 / 게스트→호스트 / 직접 P2P)는 네트워크 권한이 정한다.
         if (combat != null)
             combat.SetAuthority(new NetworkCombatAuthority(this, combat));
+        if (characterState != null)
+            characterState.SetNetwork(new NetworkCharacterStateLink(this));
 
         ApplyIdentity();
         RegisterWithMatch();
@@ -145,6 +147,8 @@ public class NetworkPlayerAgent : NetworkBehaviour
 
         if (combat != null)
             combat.SetAuthority(null);
+        if (characterState != null)
+            characterState.SetNetwork(null);
 
         if (GameManager.Instance != null)
             GameManager.Instance.UnregisterCharacter(transform);
