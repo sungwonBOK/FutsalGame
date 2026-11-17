@@ -12,7 +12,7 @@ using UnityEngine;
 /// 득점 연출처럼 한 번만 터지는 것은 상태로 표현하기 어려우니 별도로 알린다.
 /// </summary>
 [RequireComponent(typeof(NetworkObject))]
-public class NetworkMatchState : NetworkBehaviour
+public class NetworkMatchState : NetworkBehaviour, IMatchNetwork
 {
     public static NetworkMatchState Instance { get; private set; }
 
@@ -40,12 +40,50 @@ public class NetworkMatchState : NetworkBehaviour
         base.OnDestroy();
     }
 
+    private GameManager injectedMatch;
+
+    bool IMatchNetwork.HasAuthority => !IsSpawned || IsServer;
+
+    bool IMatchNetwork.IsOnline => IsSpawned;
+
+    bool IMatchNetwork.TryBroadcastGoal(Vector3 goalPosition, bool playerScored)
+    {
+        if (!IsSpawned)
+            return false;
+
+        BroadcastGoalPresentation(goalPosition, playerScored);
+        return true;
+    }
+
+    public override void OnNetworkSpawn()
+    {
+        InjectInto(GameManager.Instance);
+    }
+
+    public override void OnNetworkDespawn()
+    {
+        if (injectedMatch != null)
+            injectedMatch.ClearNetwork(this);
+        injectedMatch = null;
+    }
+
+    /// <summary>경기 관리자에게 온라인 경기 흐름을 넣는다. 씬 로드 순서가 달라도 맞춰지도록 매 프레임 확인한다.</summary>
+    private void InjectInto(GameManager match)
+    {
+        if (match == null || match == injectedMatch)
+            return;
+
+        match.SetNetwork(this);
+        injectedMatch = match;
+    }
+
     private void Update()
     {
         if (!IsSpawned) return;
 
         GameManager match = GameManager.Instance;
         if (match == null) return;
+        InjectInto(match);
 
         if (IsServer)
             PublishFrom(match);

@@ -106,6 +106,47 @@ public class BallControllerNetworkTests
         Assert.That(network.PublishedOwners, Is.Empty);
     }
 
+    [Test]
+    public void ResetToReleasesTheOwnerMovesTheBallAndTeleportsItThroughTheNetwork()
+    {
+        FakeBallNetwork network = new FakeBallNetwork();
+        ball.SetNetwork(network);
+        Assert.That(ball.TryAcquire(player), Is.True);
+        Vector3 centre = new Vector3(0f, 0.5f, 0f);
+
+        ball.ResetTo(centre, Quaternion.identity);
+
+        Assert.That(ball.CurrentOwner, Is.Null);
+        Assert.That(ball.Body.isKinematic, Is.False);
+        Assert.That(ball.transform.position, Is.EqualTo(centre));
+        Assert.That(network.Teleports, Is.EqualTo(new[] { centre }));
+    }
+
+    [Test]
+    public void ResetToDoesNothingWithoutAuthority()
+    {
+        ballObject.transform.position = Vector3.one;
+        FakeBallNetwork network = new FakeBallNetwork { HasAuthority = false };
+        ball.SetNetwork(network);
+
+        ball.ResetTo(Vector3.zero, Quaternion.identity);
+
+        Assert.That(ball.transform.position, Is.EqualTo(Vector3.one));
+        Assert.That(network.Teleports, Is.Empty);
+    }
+
+    [Test]
+    public void WhenTeleportThrows_TheBallIsStillMovedAndTheErrorIsLogged()
+    {
+        ballObject.transform.position = Vector3.one;
+        ball.SetNetwork(new FakeBallNetwork { ThrowsOnTeleport = true });
+
+        LogAssert.Expect(LogType.Exception, new Regex("teleport failed on purpose"));
+        ball.ResetTo(Vector3.zero, Quaternion.identity);
+
+        Assert.That(ball.transform.position, Is.EqualTo(Vector3.zero));
+    }
+
     private static void Invoke(object target, string methodName)
     {
         target.GetType()
@@ -118,7 +159,9 @@ public class BallControllerNetworkTests
         private bool hasAuthority = true;
         public bool ThrowsOnAuthority { get; set; }
         public bool ThrowsOnPublish { get; set; }
+        public bool ThrowsOnTeleport { get; set; }
         public readonly List<PlayerBallHandler> PublishedOwners = new List<PlayerBallHandler>();
+        public readonly List<Vector3> Teleports = new List<Vector3>();
 
         public bool HasAuthority
         {
@@ -134,6 +177,12 @@ public class BallControllerNetworkTests
         {
             if (ThrowsOnPublish) throw new InvalidOperationException("publish failed on purpose");
             PublishedOwners.Add(source.CurrentOwner);
+        }
+
+        public void Teleport(Vector3 position, Quaternion rotation)
+        {
+            if (ThrowsOnTeleport) throw new InvalidOperationException("teleport failed on purpose");
+            Teleports.Add(position);
         }
     }
 }

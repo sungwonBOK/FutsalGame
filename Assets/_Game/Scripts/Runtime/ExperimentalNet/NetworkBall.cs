@@ -68,6 +68,8 @@ public class NetworkBall : NetworkBehaviour, IBallNetwork
 
     void IBallNetwork.PublishOwner(BallController source) => ServerPublishOwner(source);
 
+    void IBallNetwork.Teleport(Vector3 position, Quaternion rotation) => ServerTeleport(ball, position, rotation);
+
     public override void OnNetworkSpawn()
     {
         ball.SetNetwork(this);

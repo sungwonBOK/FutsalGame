@@ -1,3 +1,4 @@
+using System;
 using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
@@ -72,6 +73,8 @@ public class GameManager : MonoBehaviour
     // 시작 상태 저장 (리셋용)
     private Vector3 ballStart;
     private Collider ballCollider;
+    private BallController ballController;
+    private IMatchNetwork network;
 
     /// <summary>리셋 대상 캐릭터와 그 시작 위치. 오프라인은 씬 배치분, 온라인은 스폰된 선수들이 등록된다.</summary>
     private readonly struct RegisteredCharacter
@@ -107,7 +110,11 @@ public class GameManager : MonoBehaviour
             GameObject b = GameObject.Find("Ball");
             if (b != null) ball = b.GetComponent<Rigidbody>();
         }
-        if (ball != null) ballCollider = ball.GetComponent<Collider>();
+        if (ball != null)
+        {
+            ballCollider = ball.GetComponent<Collider>();
+            ballController = ball.GetComponent<BallController>();
+        }
         if (Camera.main != null) actionCamera = Camera.main.GetComponent<ThirdPersonActionCamera>();
     }
 
@@ -124,12 +131,64 @@ public class GameManager : MonoBehaviour
             StartCoroutine(NewMatchRoutine());
     }
 
+    /// <summary>
+    /// 이 프로세스가 경기 흐름을 굴려도 되는지. 오프라인이면 항상 true.
+    /// 온라인에서는 한 곳에서만 굴리고, 나머지는 복제받은 상태를 반영하기만 한다(ApplyReplicatedState).
+    /// </summary>
+    public bool HasMatchAuthority
+    {
+        get
+        {
+            if (network == null)
+                return true;
+            try
+            {
+                return network.HasAuthority;
+            }
+            catch (Exception error)
+            {
+                // 판단할 수 없으면 경기 상태를 바꾸지 않는다(두 곳에서 점수를 세는 것보다 안전하다).
+                Debug.LogException(error, this);
+                return false;
+            }
+        }
+    }
+
+    private bool IsOnline
+    {
+        get
+        {
+            if (network == null)
+                return false;
+            try
+            {
+                return network.IsOnline;
+            }
+            catch (Exception error)
+            {
+                // 온라인일 수도 있으면 타임스케일을 멈추지 않는다(남들은 계속 움직인다).
+                Debug.LogException(error, this);
+                return true;
+            }
+        }
+    }
+
+    private bool BallHasAuthority => ballController == null || ballController.HasAuthority;
+
+    /// <summary>온라인 경기 흐름을 주입한다. null이면 오프라인으로 돌아간다.</summary>
+    public void SetNetwork(IMatchNetwork value) => network = value;
+
+    /// <summary>주입한 쪽이 떠날 때, 아직 자기가 주입된 경우에만 오프라인으로 되돌린다.</summary>
+    public void ClearNetwork(IMatchNetwork expected)
+    {
+        if (network == expected)
+            network = null;
+    }
+
     /// <summary>메뉴/로비에서 경기를 시작시킬 때 호출. (autoStartMatch를 끈 경우)</summary>
     public void BeginMatch()
     {
-        // 온라인에서는 경기 흐름을 서버 한 곳에서만 굴린다.
-        // 클라이언트는 복제받은 상태를 반영하기만 한다(ApplyReplicatedState).
-        if (!NetworkMatchState.LocalHasAuthority)
+        if (!HasMatchAuthority)
             return;
 
         StopAllCoroutines();
@@ -139,7 +198,7 @@ public class GameManager : MonoBehaviour
     private void Update()
     {
         // 경기 진행(시간·일시정지·재시작)은 흐름을 굴리는 쪽에서만 판단한다.
-        if (!matchHasBegun || !NetworkMatchState.LocalHasAuthority)
+        if (!matchHasBegun || !HasMatchAuthority)
             return;
 
         // Pause: 일시정지/재개 토글 (종료 화면에서는 무시).
@@ -171,7 +230,7 @@ public class GameManager : MonoBehaviour
     {
         IsPaused = !IsPaused;
 
-        if (NetworkMatchState.Instance == null || !NetworkMatchState.Instance.IsSpawned)
+        if (!IsOnline)
             Time.timeScale = IsPaused ? 0f : 1f;
 
         RefreshPlayActive();
@@ -250,6 +309,7 @@ public class GameManager : MonoBehaviour
     /// <summary>골 트리거가 호출한다. playerScored=true면 플레이어 득점, false면 상대(AI) 득점.</summary>
     public void GoalScored(bool playerScored, Vector3 goalPos)
     {
+        if (!HasMatchAuthority) return; // 복제받는 쪽이 따로 세면 같은 골이 여러 번 들어간다
         if (State != MatchState.Playing || IsPaused || scoringLocked) return;
         scoringLocked = true;
 
@@ -257,13 +317,27 @@ public class GameManager : MonoBehaviour
         else OpponentScore++;
 
         // 득점 연출은 한 번만 터지는 것이라 상태 복제로는 전달되지 않는다. 서버가 따로 알린다.
-        if (NetworkMatchState.Instance != null && NetworkMatchState.Instance.IsSpawned)
-            NetworkMatchState.Instance.BroadcastGoalPresentation(goalPos, playerScored);
-        else
+        if (!TryBroadcastGoal(goalPos, playerScored))
             PlayGoalPresentationLocal(goalPos, playerScored);
 
         bool matchPoint = targetScore > 0 && (PlayerScore >= targetScore || OpponentScore >= targetScore);
         StartCoroutine(GoalRoutine(matchPoint));
+    }
+
+    private bool TryBroadcastGoal(Vector3 goalPos, bool playerScored)
+    {
+        if (network == null)
+            return false;
+        try
+        {
+            return network.TryBroadcastGoal(goalPos, playerScored);
+        }
+        catch (Exception error)
+        {
+            // 득점은 이미 셌다. 방송이 실패해도 이 화면에서는 연출하고 킥오프로 넘어간다.
+            Debug.LogException(error, this);
+            return false;
+        }
     }
 
     /// <summary>득점 연출(축하 파티클·환호·카메라 흔들림)을 이 클라이언트에서만 재생한다.</summary>
@@ -327,8 +401,14 @@ public class GameManager : MonoBehaviour
     /// <summary>공을 소유 해제하고 중앙으로 되돌린다(속도 0).</summary>
     private void ResetBall()
     {
-        if (!NetworkBall.LocalHasAuthority)
+        if (!BallHasAuthority)
             return;
+
+        if (ballController != null)
+        {
+            ballController.ResetTo(ballStart, ball.rotation);
+            return;
+        }
 
         PlayerBallHandler.ClearPossession();
         if (ball != null)
@@ -339,14 +419,12 @@ public class GameManager : MonoBehaviour
             ball.angularVelocity = Vector3.zero;
             ball.position = ballStart;
             ball.transform.position = ballStart;
-            if (ball.TryGetComponent(out BallController controller))
-                NetworkBall.Instance?.ServerTeleport(controller, ballStart, ball.rotation);
         }
     }
 
     private void EnforceBallHeightLimits()
     {
-        if (!NetworkBall.LocalHasAuthority)
+        if (!BallHasAuthority)
             return;
 
         if (ball == null || PlayerBallHandler.CurrentOwner != null)
@@ -409,15 +487,27 @@ public class GameManager : MonoBehaviour
         if (t == null) return;
 
         // 네트워크 선수는 이동 권한이 소유자에게 있으므로 여기서 직접 옮기면 곧 덮어써진다.
-        // 서버가 소유자에게 이동을 지시하고, 클라이언트는 자기 차례를 기다린다.
-        // 소유자 쪽 상태(스태미나, 쿨다운 등)는 소유자가 같은 리셋을 실행해야 맞춰진다.
-        NetworkPlayerAgent agent = t.GetComponent<NetworkPlayerAgent>();
-        if (agent != null && agent.IsSpawned)
-            agent.ServerRequestKickoffReset(pos, rot);
-        else
+        // 소유자에게 이동을 지시하고, 소유자 쪽 상태(스태미나, 쿨다운 등)도 소유자가 같은 리셋을 실행한다.
+        if (!TryRelayKickoffReset(t, pos, rot))
             ApplyTransformReset(t, pos, rot);
 
         MatchReset.Apply(t.gameObject, MatchResetScope.Kickoff);
+    }
+
+    private bool TryRelayKickoffReset(Transform t, Vector3 pos, Quaternion rot)
+    {
+        if (!t.TryGetComponent(out IKickoffResetRelay relay))
+            return false;
+        try
+        {
+            return relay.TryRequestKickoffReset(pos, rot);
+        }
+        catch (Exception error)
+        {
+            // 지시가 실패하면 적어도 이 화면에서는 시작 위치로 되돌린다.
+            Debug.LogException(error, t);
+            return false;
+        }
     }
 
     private void ApplyTransformReset(Transform t, Vector3 pos, Quaternion rot)

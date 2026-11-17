@@ -24,15 +24,16 @@ public class GoalTrigger : MonoBehaviour
 
     private void OnTriggerEnter(Collider other)
     {
-        // 온라인에서는 공이 클라이언트에서도 트리거를 통과하므로, 득점 판정은 서버만 한다.
+        // 온라인에서는 공이 클라이언트에서도 트리거를 통과하므로, 득점 판정은 경기·공 권한자만 한다.
         // (클라가 각자 세면 같은 골이 여러 번 들어간다.)
-        if (!NetworkMatchState.LocalHasAuthority || !NetworkBall.LocalHasAuthority) return;
+        GameManager match = GameManager.Instance;
+        if (match == null || !match.HasMatchAuthority) return;
 
         Rigidbody rb = other.attachedRigidbody;
         if (rb == null) return;
         if (rb.gameObject.name != ballObjectName) return;
+        if (rb.TryGetComponent(out BallController ball) && !ball.HasAuthority) return;
 
-        if (GameManager.Instance != null)
-            GameManager.Instance.GoalScored(playerScoresHere, transform.position);
+        match.GoalScored(playerScoresHere, transform.position);
     }
 }

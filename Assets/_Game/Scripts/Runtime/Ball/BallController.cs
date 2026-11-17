@@ -185,6 +185,34 @@ public class BallController : MonoBehaviour
         RestoreFreeBallPhysics(Vector3.zero);
     }
 
+    /// <summary>
+    /// 킥오프 리셋: 소유를 풀고, 멈춘 자유 공으로 만든 뒤 지정 위치로 옮긴다.
+    /// 온라인이면 다른 참가자 화면에서도 보간 없이 옮겨지게 한다.
+    /// </summary>
+    public void ResetTo(Vector3 position, Quaternion rotation)
+    {
+        if (!HasAuthority)
+            return;
+
+        ClearOwner();
+        RestoreFreeBallPhysics(Vector3.zero);
+        if (body != null)
+            body.position = position;
+        transform.SetPositionAndRotation(position, rotation);
+
+        if (network == null)
+            return;
+        try
+        {
+            network.Teleport(position, rotation);
+        }
+        catch (Exception error)
+        {
+            // 로컬 위치는 이미 옮겼다. 다른 화면은 보간으로 따라온다.
+            Debug.LogException(error, this);
+        }
+    }
+
     public static void ClearActiveOwner()
     {
         if (ActiveBall != null)

@@ -5,6 +5,16 @@
 
 현재 체크아웃 기준의 구현 상태만 기록한다. 세부 설계나 작업 이력은 이 문서에 길게 누적하지 않는다.
 
+## 2026-11-17 경기 권한 경계
+
+- `ExperimentalNet` 바깥의 런타임 코드는 이제 네트워크 타입을 하나도 참조하지 않는다. 온라인 권한은 모두 인터페이스 주입으로 받는다.
+- `GameManager`의 경기 흐름 권한·온라인 여부·득점 연출 방송은 `Match/IMatchNetwork`로 주입된다(`HasMatchAuthority`, `SetNetwork`). `NetworkMatchState`가 스폰 때 넣고, 씬 로드 순서에 대비해 매 프레임 확인하며, 디스폰 때 자기가 넣은 경우만 뺀다.
+- 선수 킥오프 리셋 지시는 `Match/IKickoffResetRelay`(`NetworkPlayerAgent`가 구현)를 거친다. 공 리셋은 `BallController.ResetTo`가 하고, 다른 화면의 순간이동은 `IBallNetwork.Teleport`로 보낸다.
+- `GoalTrigger`는 `GameManager.HasMatchAuthority`와 공의 `BallController.HasAuthority`로 득점 판정 여부를 정한다. `GameManager.GoalScored`도 권한이 없으면 무시한다.
+- 예외 처리: 권한 확인 예외 → 권한 없음. 득점 방송 예외 → 로그 후 로컬 연출, 득점 루틴 계속. 선수 리셋 지시 예외 → 로그 후 로컬 위치 리셋. 공 순간이동 예외 → 로그(로컬 위치는 이미 이동).
+- 동작 변화 없음. RFC: `docs/superpowers/specs/2026-11-17-match-authority-design.md`.
+- 검증: Unity Editor(Unity MCP) EditMode 전체 347/347 통과. 새 테스트는 `MatchNetworkTests`와 `BallControllerNetworkTests`의 공 리셋. 온라인 득점 연출(양쪽), 득점 뒤 공·선수 리셋, 일시정지 표시는 다음 빌드에서 수동 확인해야 한다.
+
 ## 2026-11-17 공 권한 경계
 
 - `Ball/` 폴더는 더 이상 `ExperimentalNet` 타입을 참조하지 않는다.

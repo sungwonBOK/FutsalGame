@@ -75,6 +75,7 @@ Assets/
 
 - `Match/`
   - 경기 상태, 점수, 시간, 득점, 리셋
+  - 네트워크 경계: 이 폴더는 `ExperimentalNet` 타입을 참조하지 않는다. 경기 흐름 권한은 `IMatchNetwork`(`NetworkMatchState`), 선수 킥오프 리셋 지시는 `IKickoffResetRelay`(`NetworkPlayerAgent`)로 받는다.
   - 리셋 규칙: 경기 리셋 때 지워야 할 상태를 가진 컴포넌트는 `IMatchResettable`을 구현한다. `GameManager`는 `MatchReset.Apply`로 선수 오브젝트를 통째로 리셋하며 각 시스템 타입을 알지 않는다.
 
 - `Characters/`

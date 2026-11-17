@@ -142,6 +142,7 @@ public class PlayerBallHandlerNetworkTests
     {
         public bool HasAuthority => false;
         public void PublishOwner(BallController source) { }
+        public void Teleport(Vector3 position, Quaternion rotation) { }
     }
 
     private sealed class FakePlayerBallNetwork : IPlayerBallNetwork

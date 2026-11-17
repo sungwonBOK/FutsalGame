@@ -15,7 +15,7 @@ using UnityEngine;
 /// </summary>
 /// <summary>클라이언트가 서버에 요청하는 공 동작의 종류.</summary>
 [RequireComponent(typeof(NetworkObject))]
-public class NetworkPlayerAgent : NetworkBehaviour
+public class NetworkPlayerAgent : NetworkBehaviour, IKickoffResetRelay
 {
     [Header("팀 색")]
     [Tooltip("팀 색을 입힐 렌더러. 비우면 자식 렌더러를 전부 사용한다.")]
@@ -410,6 +410,17 @@ public class NetworkPlayerAgent : NetworkBehaviour
         if (!IsServer || !IsSpawned) return;
 
         KickoffResetRpc(position, rotation);
+    }
+
+    bool IKickoffResetRelay.TryRequestKickoffReset(Vector3 position, Quaternion rotation)
+    {
+        // 스폰 전에는 이동 권한이 이 프로세스에 있으므로 GameManager가 직접 옮긴다.
+        // 서버가 아니면 아무것도 보내지 않는다. 리셋은 서버의 리셋 흐름이 소유자에게 지시한다.
+        if (!IsSpawned)
+            return false;
+
+        ServerRequestKickoffReset(position, rotation);
+        return true;
     }
 
     [Rpc(SendTo.Owner)]
