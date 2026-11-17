@@ -5,6 +5,15 @@
 
 현재 체크아웃 기준의 구현 상태만 기록한다. 세부 설계나 작업 이력은 이 문서에 길게 누적하지 않는다.
 
+## 2026-11-17 공 권한 경계
+
+- `Ball/` 폴더는 더 이상 `ExperimentalNet` 타입을 참조하지 않는다.
+- `BallController`의 권한 확인과 소유자 복제는 `Ball/IBallNetwork`로 주입된다(`HasAuthority`, `SetNetwork`). `NetworkBall`이 스폰 때 자기 자신을 넣고 디스폰 때 뺀다. `GameManager`, `GoalTrigger`, `NetworkCombatReceiver`의 정적 `NetworkBall.LocalHasAuthority`는 경기 흐름 범위라 그대로 둔다.
+- `PlayerBallHandler`의 경로 판단·동작 전송·킥 방송·원격 이동 속도는 `Ball/IPlayerBallNetwork`로 분리했다. `NetworkPlayerAgent`가 스폰 때 `ExperimentalNet/NetworkPlayerBallLink`를 넣는다. NGO 상태에서 역할을 고르는 규칙은 순수 `PlayerBallNetworkRoles.Resolve`다. `BallActionKind`는 `Ball/BallActionKind.cs`로 옮겼다(값 그대로).
+- 예외 처리: 권한 확인이 예외를 던지면 권한 없음으로 보고 공을 바꾸지 않는다. 소유자 방송·동작 전송 예외는 로그만 남기고 로컬 상태를 유지한다. 킥 방송이 실패하면 로컬 연출로 대신 보여준다.
+- 동작 변화 없음. RFC: `docs/superpowers/specs/2026-11-17-ball-authority-design.md`.
+- 검증: Unity Editor(Unity MCP) EditMode 전체 335/335 통과. 새 테스트는 `BallControllerNetworkTests`, `PlayerBallHandlerNetworkTests`, `PlayerBallNetworkRolesTests`. 게스트 슛·패스·로브·차지·스프린트 드리블과 킥 연출·카메라 흔들림은 다음 빌드에서 수동 확인해야 한다.
+
 ## 2026-11-17 캐릭터 상태 권한 경계
 
 - `Characters/` 폴더는 더 이상 `ExperimentalNet` 타입을 참조하지 않는다.

@@ -1,10 +1,11 @@
+using System;
 using UnityEngine;
 
 /// <summary>
 /// 한 선수의 공 다루기(획득/드리블/패스/슛)를 담당한다.
 ///
 /// 온라인 경기에서는 공을 실제로 바꾸는 일은 서버만 한다(BallController가 막는다).
-/// 내가 조종하는 선수라면 "슛했다/패스했다" 같은 의도만 서버로 보내고(NetworkPlayerAgent의 RPC),
+/// 내가 조종하는 선수라면 "슛했다/패스했다" 같은 의도만 서버로 보내고(주입된 IPlayerBallNetwork),
 /// 서버가 그 의도대로 공을 처리한 뒤 결과를 모두에게 복제한다.
 ///
 /// 차지 게이지처럼 눈으로 보이는 값은 응답을 기다리면 답답하므로 로컬에서도 같이 굴린다.
@@ -34,17 +35,14 @@ public class PlayerBallHandler : MonoBehaviour, IMatchResettable
     private BallPossessionController possession;
     private BallInteractionController interaction;
     private BallConfig runtimeConfig;
-    private NetworkPlayerAgent netAgent;
+    private IPlayerBallNetwork network;
     private bool lastSentSprintHeld;   // 클라: 마지막으로 서버에 보낸 스프린트 상태
     private bool lastSentBurstSprint;
     private bool serverSprintHeld;     // 서버: 원격 선수가 스프린트를 누르고 있는지
     private bool serverBurstSprint;
 
-    /// <summary>온라인 경기로 스폰된 선수인지. 오프라인 씬 캐릭터는 false.</summary>
-    private bool IsNetworked => netAgent != null && netAgent.IsSpawned;
-
-    /// <summary>내가 조종하지만 서버는 아닌 경우 — 의도를 서버로 보내야 한다.</summary>
-    private bool ForwardsToServer => IsNetworked && netAgent.IsLocalHumanPlayer && !netAgent.IsServer;
+    /// <summary>내가 조종하지만 공 권한자는 아닌 경우 — 의도를 권한자로 보내야 한다.</summary>
+    private bool ForwardsToServer => network != null && network.ForwardsActions;
     private bool CanInteract => isActiveAndEnabled && GameManager.PlayActive && (state == null || !state.IsStunned);
 
     public bool HasBall => possession != null && possession.HasBall;
@@ -74,7 +72,6 @@ public class PlayerBallHandler : MonoBehaviour, IMatchResettable
         state = GetComponent<CharacterState>();
         anim = GetComponent<CharacterAnimator>();
         ownerBody = GetComponent<Rigidbody>();
-        netAgent = GetComponent<NetworkPlayerAgent>();
 
         if (Camera.main != null)
             actionCamera = Camera.main.GetComponent<ThirdPersonActionCamera>();
@@ -86,6 +83,9 @@ public class PlayerBallHandler : MonoBehaviour, IMatchResettable
         if (ball == null)
             Debug.LogWarning("[PlayerBallHandler] Ball Rigidbody is not assigned.", this);
     }
+
+    /// <summary>온라인 공 동작 경로를 주입한다. null이면 오프라인으로 돌아간다.</summary>
+    public void SetNetwork(IPlayerBallNetwork value) => network = value;
 
     private void Start()
     {
@@ -100,7 +100,7 @@ public class PlayerBallHandler : MonoBehaviour, IMatchResettable
         RefreshRemoteSprintDirection();
 
         bool canInteract = CanInteract;
-        if (!NetworkBall.LocalHasAuthority)
+        if (!ball.HasAuthority)
         {
             if (!canInteract || !HasBall)
                 interaction.CancelAll();
@@ -263,7 +263,7 @@ public class PlayerBallHandler : MonoBehaviour, IMatchResettable
     private void RefreshRemoteSprintDirection()
     {
         if (interaction == null) return;
-        if (!IsNetworked || !netAgent.IsServer || netAgent.IsOwner) return;
+        if (network == null || !network.RefreshesRemoteSprint) return;
 
         interaction.SetSprintInput(serverSprintHeld, transform.forward, serverBurstSprint);
     }
@@ -280,8 +280,20 @@ public class PlayerBallHandler : MonoBehaviour, IMatchResettable
     private static BallActionKind ToChargeReleaseKind(BallChargeAction action) =>
         action == BallChargeAction.Pass ? BallActionKind.ReleaseChargePass : BallActionKind.ReleaseChargeShot;
 
-    private void SendBallAction(BallActionKind kind, Vector3 direction) =>
-        netAgent.RequestBallActionRpc(kind, direction, ball.PossessionRevision);
+    private void SendBallAction(BallActionKind kind, Vector3 direction)
+    {
+        if (network == null || ball == null)
+            return;
+        try
+        {
+            network.SendAction(kind, direction, ball.PossessionRevision);
+        }
+        catch (Exception error)
+        {
+            // 전송 실패는 이 입력 하나만 잃는다. 공 상태는 권한자가 정하므로 로컬에서 바꾸지 않는다.
+            Debug.LogException(error, this);
+        }
+    }
 
     /// <summary>
     /// 서버가 클라이언트의 요청대로 공 동작을 실행한다.
@@ -289,7 +301,7 @@ public class PlayerBallHandler : MonoBehaviour, IMatchResettable
     /// </summary>
     public void ExecuteRequestedAction(BallActionKind kind, Vector3 direction, uint possessionRevision)
     {
-        if (!NetworkBall.LocalHasAuthority || !isActiveAndEnabled)
+        if (ball == null || !ball.HasAuthority || !isActiveAndEnabled)
             return;
 
         // Sprint input can arrive before the player acquires the ball.
@@ -431,10 +443,24 @@ public class PlayerBallHandler : MonoBehaviour, IMatchResettable
     /// </summary>
     private void PresentCommittedKick(Vector3 direction, bool shot)
     {
-        if (IsNetworked)
-            netAgent.BroadcastKickPresentation(direction, shot);
-        else
+        if (!TryBroadcastKick(direction, shot))
             PlayCommittedKickLocal(direction, shot, playAnimation: true);
+    }
+
+    private bool TryBroadcastKick(Vector3 direction, bool shot)
+    {
+        if (network == null)
+            return false;
+        try
+        {
+            return network.TryBroadcastKick(direction, shot);
+        }
+        catch (Exception error)
+        {
+            // 공은 이미 찼다. 방송이 실패하면 적어도 이 화면에서는 연출을 보여준다.
+            Debug.LogException(error, this);
+            return false;
+        }
     }
 
     private void PlayKickAnimation() => anim?.PlayShoot();
@@ -450,7 +476,7 @@ public class PlayerBallHandler : MonoBehaviour, IMatchResettable
             Instantiate(shootEffectPrefab, ball.transform.position, Quaternion.LookRotation(direction));
         if (AudioManager.Instance != null)
             AudioManager.Instance.PlayShoot();
-        if (actionCamera != null && (!IsNetworked || netAgent.IsLocalHumanPlayer))
+        if (actionCamera != null && (network == null || network.IsLocalViewer))
             actionCamera.PlayShootShake();
     }
 
@@ -484,10 +510,28 @@ public class PlayerBallHandler : MonoBehaviour, IMatchResettable
         if (ownerBody != null)
         {
             Vector3 inheritedVelocity = ownerBody.linearVelocity;
-            if (IsNetworked && !netAgent.IsOwner && TryGetComponent(out DirectP2pMovementSync movement))
-                inheritedVelocity = movement.RemotePlanarVelocity;
+            if (TryGetRemoteVelocity(out Vector3 remoteVelocity))
+                inheritedVelocity = remoteVelocity;
             inheritedVelocity.y = 0f;
             ball.AddReleaseVelocity(inheritedVelocity * Config.ShotMomentumInherit);
+        }
+    }
+
+    private bool TryGetRemoteVelocity(out Vector3 velocity)
+    {
+        velocity = default;
+        if (network == null)
+            return false;
+        try
+        {
+            return network.TryGetRemoteVelocity(out velocity);
+        }
+        catch (Exception error)
+        {
+            // 관성을 못 실어도 슛은 나간다.
+            Debug.LogException(error, this);
+            velocity = default;
+            return false;
         }
     }
 }

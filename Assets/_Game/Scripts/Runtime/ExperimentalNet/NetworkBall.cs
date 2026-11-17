@@ -12,12 +12,12 @@ using UnityEngine;
 ///  - 위치/회전: NetworkTransform이 서버 기준으로 복제
 ///  - 누가 갖고 있는지: 이 컴포넌트가 NetworkVariable로 복제
 ///
-/// 클라이언트에서 공을 바꾸려는 시도는 BallController 쪽에서 전부 막는다(LocalHasAuthority).
+/// 클라이언트에서 공을 바꾸려는 시도는 BallController 쪽에서 전부 막는다(스폰 때 IBallNetwork로 주입).
 /// 오프라인(싱글) 플레이에서는 네트워크가 없으므로 모든 권한이 로컬에 있다.
 /// </summary>
 [RequireComponent(typeof(NetworkObject))]
 [RequireComponent(typeof(BallController))]
-public class NetworkBall : NetworkBehaviour
+public class NetworkBall : NetworkBehaviour, IBallNetwork
 {
     /// <summary>씬에 있는 공의 네트워크 계층. 오프라인 플레이에서는 스폰되지 않는다.</summary>
     public static NetworkBall Instance { get; private set; }
@@ -64,8 +64,13 @@ public class NetworkBall : NetworkBehaviour
         base.OnDestroy();
     }
 
+    bool IBallNetwork.HasAuthority => !IsSpawned || IsServer;
+
+    void IBallNetwork.PublishOwner(BallController source) => ServerPublishOwner(source);
+
     public override void OnNetworkSpawn()
     {
+        ball.SetNetwork(this);
         if (IsServer)
             ServerPublishOwner(ball);
         else
@@ -79,6 +84,7 @@ public class NetworkBall : NetworkBehaviour
     {
         possession.OnValueChanged -= HandlePossessionChanged;
         ball.MirrorOwner(null, ball.PossessionRevision);
+        ball.SetNetwork(null);
     }
 
     private void LateUpdate()

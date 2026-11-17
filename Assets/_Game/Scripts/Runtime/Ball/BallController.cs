@@ -1,10 +1,12 @@
+using System;
 using UnityEngine;
 
 /// <summary>
 /// 공의 물리와 소유 상태를 관리한다.
 ///
 /// 온라인 경기에서는 공에 관한 판단이 전부 서버에서만 이뤄져야 하므로,
-/// 상태를 바꾸는 모든 진입점에서 권한(<see cref="NetworkBall.LocalHasAuthority"/>)을 확인한다.
+/// 상태를 바꾸는 모든 진입점에서 권한(<see cref="HasAuthority"/>)을 확인한다. 권한과 소유자 복제는
+/// 주입된 <see cref="IBallNetwork"/>가 정한다.
 /// 권한이 없는 쪽에서는 조용히 무시되고, 대신 서버가 복제해준 소유 상태를 받아 반영한다.
 /// 오프라인 플레이에서는 항상 권한이 있으므로 기존과 똑같이 동작한다.
 /// </summary>
@@ -18,6 +20,7 @@ public class BallController : MonoBehaviour
     private Rigidbody body;
     private Collider ballCollider;
     private BallConfig runtimeConfig;
+    private IBallNetwork network;
 
     public PlayerBallHandler CurrentOwner { get; private set; }
     public uint PossessionRevision { get; private set; }
@@ -39,6 +42,29 @@ public class BallController : MonoBehaviour
         }
     }
 
+    /// <summary>이 프로세스가 공 상태를 바꿔도 되는지. 오프라인이면 항상 true.</summary>
+    public bool HasAuthority
+    {
+        get
+        {
+            if (network == null)
+                return true;
+            try
+            {
+                return network.HasAuthority;
+            }
+            catch (Exception error)
+            {
+                // 판단할 수 없으면 공을 바꾸지 않는다(두 곳에서 동시에 소유를 바꾸는 것보다 안전하다).
+                Debug.LogException(error, this);
+                return false;
+            }
+        }
+    }
+
+    /// <summary>온라인 권한을 주입한다. null이면 오프라인으로 돌아간다.</summary>
+    public void SetNetwork(IBallNetwork value) => network = value;
+
     private void Awake()
     {
         body = GetComponent<Rigidbody>();
@@ -56,7 +82,7 @@ public class BallController : MonoBehaviour
     private void Update()
     {
         // 소유자와 너무 멀어지면 공을 놓는 판정. 서버만 내린다.
-        if (!NetworkBall.LocalHasAuthority)
+        if (!HasAuthority)
             return;
 
         float maxOwnerDistance = OwnerMaxDistance;
@@ -74,7 +100,7 @@ public class BallController : MonoBehaviour
 
     public bool TryAcquire(PlayerBallHandler owner)
     {
-        if (!NetworkBall.LocalHasAuthority)
+        if (!HasAuthority)
             return false;
         if (owner == null)
             return false;
@@ -114,8 +140,22 @@ public class BallController : MonoBehaviour
         if (++PossessionRevision == 0)
             PossessionRevision = 1;
 
-        if (NetworkBall.Instance != null)
-            NetworkBall.Instance.ServerPublishOwner(this);
+        PublishOwner();
+    }
+
+    private void PublishOwner()
+    {
+        if (network == null)
+            return;
+        try
+        {
+            network.PublishOwner(this);
+        }
+        catch (Exception error)
+        {
+            // 소유 변경은 이미 끝났다. 복제 실패로 물리 복구까지 끊기지 않게 기록만 한다.
+            Debug.LogException(error, this);
+        }
     }
 
     public bool HasOwner(PlayerBallHandler owner)
@@ -125,7 +165,7 @@ public class BallController : MonoBehaviour
 
     public bool Release(PlayerBallHandler owner, Vector3 impulse)
     {
-        if (!NetworkBall.LocalHasAuthority)
+        if (!HasAuthority)
             return false;
         if (!HasOwner(owner))
             return false;
@@ -136,7 +176,7 @@ public class BallController : MonoBehaviour
 
     public void ClearOwner()
     {
-        if (!NetworkBall.LocalHasAuthority)
+        if (!HasAuthority)
             return;
         if (CurrentOwner == null)
             return;
@@ -154,7 +194,7 @@ public class BallController : MonoBehaviour
     public void MoveToDribblePosition(PlayerBallHandler owner, Vector3 position)
     {
         // 드리블 중 공 위치도 서버가 정하고 클라는 복제받는다.
-        if (!NetworkBall.LocalHasAuthority)
+        if (!HasAuthority)
             return;
         if (!HasOwner(owner))
             return;
@@ -171,7 +211,7 @@ public class BallController : MonoBehaviour
 
     public void AddReleaseVelocity(Vector3 velocity)
     {
-        if (!NetworkBall.LocalHasAuthority)
+        if (!HasAuthority)
             return;
 
         if (CurrentOwner == null && body != null)
@@ -180,7 +220,7 @@ public class BallController : MonoBehaviour
 
     public void AddReleaseImpulse(Vector3 impulse)
     {
-        if (!NetworkBall.LocalHasAuthority)
+        if (!HasAuthority)
             return;
 
         if (CurrentOwner == null && body != null && impulse.sqrMagnitude > 0.0001f)

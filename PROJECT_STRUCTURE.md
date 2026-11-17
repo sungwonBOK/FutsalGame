@@ -83,6 +83,7 @@ Assets/
 
 - `Ball/`
   - 공 소유, 드리블, 슛/패스, 공 충돌 처리
+  - 네트워크 경계: 이 폴더는 `ExperimentalNet` 타입을 참조하지 않는다. 공 권한은 `IBallNetwork`(`NetworkBall`), 선수 공 동작 경로는 `IPlayerBallNetwork`(`NetworkPlayerBallLink`) 주입으로 받는다.
   - 현재 책임 경계
     - `BallConfig`: 소유, 드리블, 슛, 물리 튜닝 데이터
     - `BallController`: 실제 현재 소유자, Rigidbody/Collider 상태, 소유 해제와 자유 공 물리의 단일 권한

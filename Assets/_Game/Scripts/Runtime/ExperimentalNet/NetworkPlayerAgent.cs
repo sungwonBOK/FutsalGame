@@ -14,21 +14,6 @@ using UnityEngine;
 /// 클라는 값이 도착하는 시점이 한 틱 늦을 수 있으므로 OnValueChanged로도 다시 반영한다.
 /// </summary>
 /// <summary>클라이언트가 서버에 요청하는 공 동작의 종류.</summary>
-public enum BallActionKind : byte
-{
-    Shoot,
-    Pass,
-    LobPass,
-    StartChargeShot,
-    StartChargePass,
-    ReleaseChargeShot,
-    ReleaseChargePass,
-    CancelCharge,
-    SprintDribbleOn,
-    SprintDribbleBurstOn,
-    SprintDribbleOff,
-}
-
 [RequireComponent(typeof(NetworkObject))]
 public class NetworkPlayerAgent : NetworkBehaviour
 {
@@ -114,6 +99,8 @@ public class NetworkPlayerAgent : NetworkBehaviour
             combat.SetAuthority(new NetworkCombatAuthority(this, combat));
         if (characterState != null)
             characterState.SetNetwork(new NetworkCharacterStateLink(this));
+        if (ballHandler != null)
+            ballHandler.SetNetwork(new NetworkPlayerBallLink(this));
 
         ApplyIdentity();
         RegisterWithMatch();
@@ -149,6 +136,8 @@ public class NetworkPlayerAgent : NetworkBehaviour
             combat.SetAuthority(null);
         if (characterState != null)
             characterState.SetNetwork(null);
+        if (ballHandler != null)
+            ballHandler.SetNetwork(null);
 
         if (GameManager.Instance != null)
             GameManager.Instance.UnregisterCharacter(transform);
