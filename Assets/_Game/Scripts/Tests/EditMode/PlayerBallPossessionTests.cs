@@ -34,10 +34,10 @@ public class PlayerBallPossessionTests
             Assert.That(ball.TryAcquire(owner), Is.True);
 
             owner.ExecuteRequestedAction(BallActionKind.Shoot, Vector3.forward, staleRevision);
-            combat.ApplyConfirmedBallHit(P2pCombatActionKind.SlideTackle, Vector3.back, staleRevision);
+            combat.ApplyConfirmedBallHit(CombatActionKind.SlideTackle, Vector3.back, staleRevision);
             Assert.That(ball.CurrentOwner, Is.SameAs(owner));
 
-            combat.ApplyConfirmedBallHit(P2pCombatActionKind.SlideTackle, Vector3.back, ball.PossessionRevision);
+            combat.ApplyConfirmedBallHit(CombatActionKind.SlideTackle, Vector3.back, ball.PossessionRevision);
             Assert.That(ball.CurrentOwner, Is.Null);
             Assert.That(ball.Body.isKinematic, Is.False);
 

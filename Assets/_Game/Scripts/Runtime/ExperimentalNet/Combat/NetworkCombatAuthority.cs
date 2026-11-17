@@ -21,21 +21,20 @@ public sealed class NetworkCombatAuthority : ICombatAuthority
     public CombatSubmitResult Submit(CombatActionKind kind, Vector3 lockedDirection, Vector3 requestedDirection)
     {
         CombatRouteInputs inputs = CurrentInputs(out DirectP2pCombatSync directP2p);
-        P2pCombatActionKind p2pKind = ToP2pKind(kind);
 
         if (CombatRoutePolicy.Select(inputs) == CombatRoute.DirectPeer)
         {
             if (kind == CombatActionKind.PowerStun)
             {
                 // 파워스턴은 대상이 있을 때만 시작하고, 실패해도 다른 경로로 넘기지 않는다.
-                if (!combat.TryFindP2pInteractionTarget(p2pKind, lockedDirection, out _))
+                if (!combat.TryFindP2pInteractionTarget(kind, lockedDirection, out _))
                     return CombatSubmitResult.Rejected;
-                return TryBeginDirectPeerAction(directP2p, p2pKind, lockedDirection, combat.TackleActiveTime)
+                return TryBeginDirectPeerAction(directP2p, kind, lockedDirection, combat.TackleActiveTime)
                     ? CombatSubmitResult.HandledElsewhere
                     : CombatSubmitResult.Rejected;
             }
 
-            if (TryBeginDirectPeerAction(directP2p, p2pKind, lockedDirection, combat.TackleActiveTime))
+            if (TryBeginDirectPeerAction(directP2p, kind, lockedDirection, combat.TackleActiveTime))
                 return CombatSubmitResult.HandledElsewhere;
 
             // 직접 P2P를 시작하지 못하면 기존처럼 NGO 경로로 이어서 처리한다.
@@ -99,38 +98,27 @@ public sealed class NetworkCombatAuthority : ICombatAuthority
     /// 잡기처럼 아직 권한 경계 밖인 동작도 같은 값 표를 쓰도록 공개한다.
     /// </summary>
     public static bool TryBeginDirectPeerAction(
-        DirectP2pCombatSync directP2p, P2pCombatActionKind kind, Vector3 direction, float tackleActiveTime)
+        DirectP2pCombatSync directP2p, CombatActionKind kind, Vector3 direction, float tackleActiveTime)
     {
         if (directP2p == null || !directP2p.IsReady)
             return false;
 
         float contactDelay = GetContactDelay(kind);
-        float lifetime = kind == P2pCombatActionKind.SlideTackle
+        float lifetime = kind == CombatActionKind.SlideTackle
             ? Mathf.Max(0.5f, tackleActiveTime + 0.25f)
             : Mathf.Max(0.8f, contactDelay + 0.25f);
         return directP2p.TryBeginLocalAction(kind, direction, contactDelay, lifetime);
     }
 
-    private static float GetContactDelay(P2pCombatActionKind kind)
+    private static float GetContactDelay(CombatActionKind kind)
     {
         switch (kind)
         {
-            case P2pCombatActionKind.Punch: return 0.30f;
-            case P2pCombatActionKind.CrossPunch: return 0.60f;
-            case P2pCombatActionKind.SlideTackle:
-            case P2pCombatActionKind.Grab: return 0.10f;
+            case CombatActionKind.Punch: return 0.30f;
+            case CombatActionKind.CrossPunch: return 0.60f;
+            case CombatActionKind.SlideTackle:
+            case CombatActionKind.Grab: return 0.10f;
             default: return 0f;
-        }
-    }
-
-    private static P2pCombatActionKind ToP2pKind(CombatActionKind kind)
-    {
-        switch (kind)
-        {
-            case CombatActionKind.Punch: return P2pCombatActionKind.Punch;
-            case CombatActionKind.CrossPunch: return P2pCombatActionKind.CrossPunch;
-            case CombatActionKind.SlideTackle: return P2pCombatActionKind.SlideTackle;
-            default: return P2pCombatActionKind.PowerStun;
         }
     }
 }

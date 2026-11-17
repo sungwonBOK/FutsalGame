@@ -59,10 +59,10 @@ public sealed class P2pPresentationDispatcherTests
     [Test]
     public void ExistingP2pActions_MapToTheGameplayVisiblePresentationActions()
     {
-        Assert.That(P2pPresentationRouting.FromCombat(P2pCombatActionKind.Punch), Is.EqualTo(P2pPresentationAction.Punch));
-        Assert.That(P2pPresentationRouting.FromCombat(P2pCombatActionKind.CrossPunch), Is.EqualTo(P2pPresentationAction.CrossPunch));
-        Assert.That(P2pPresentationRouting.FromCombat(P2pCombatActionKind.SlideTackle), Is.EqualTo(P2pPresentationAction.Tackle));
-        Assert.That(P2pPresentationRouting.FromCombat(P2pCombatActionKind.Grab), Is.EqualTo(P2pPresentationAction.Grab));
+        Assert.That(P2pPresentationRouting.FromCombat(CombatActionKind.Punch), Is.EqualTo(P2pPresentationAction.Punch));
+        Assert.That(P2pPresentationRouting.FromCombat(CombatActionKind.CrossPunch), Is.EqualTo(P2pPresentationAction.CrossPunch));
+        Assert.That(P2pPresentationRouting.FromCombat(CombatActionKind.SlideTackle), Is.EqualTo(P2pPresentationAction.Tackle));
+        Assert.That(P2pPresentationRouting.FromCombat(CombatActionKind.Grab), Is.EqualTo(P2pPresentationAction.Grab));
     }
 
     [Test]
@@ -72,7 +72,7 @@ public sealed class P2pPresentationDispatcherTests
             P2pCombatMessageKind.ActionCancel,
             actionId: 44,
             sequence: 3,
-            P2pCombatActionKind.Punch,
+            CombatActionKind.Punch,
             P2pCombatResolution.Hit,
             Vector3.zero,
             Vector3.forward);

@@ -11,15 +11,6 @@ public enum P2pCombatMessageKind : byte
     ActionCancel = 6
 }
 
-public enum P2pCombatActionKind : byte
-{
-    Punch = 1,
-    SlideTackle = 2,
-    CrossPunch = 3,
-    Grab = 4,
-    PowerStun = 5
-}
-
 public enum P2pCombatResolution : byte
 {
     Hit = 1,
@@ -32,7 +23,7 @@ public readonly struct P2pCombatMessage
     public P2pCombatMessageKind Kind { get; }
     public uint ActionId { get; }
     public ushort Sequence { get; }
-    public P2pCombatActionKind ActionKind { get; }
+    public CombatActionKind ActionKind { get; }
     public P2pCombatResolution Resolution { get; }
     public Vector3 Origin { get; }
     public Vector3 Direction { get; }
@@ -41,7 +32,7 @@ public readonly struct P2pCombatMessage
         P2pCombatMessageKind kind,
         uint actionId,
         ushort sequence,
-        P2pCombatActionKind actionKind,
+        CombatActionKind actionKind,
         P2pCombatResolution resolution,
         Vector3 origin,
         Vector3 direction)
@@ -59,7 +50,8 @@ public readonly struct P2pCombatMessage
 /// <summary>Fixed-size, versioned payloads for the reliable direct-P2P combat channel.</summary>
 public static class P2pCombatCodec
 {
-    private const byte Version = 1;
+    // 2: 동작 값을 CombatActionKind(0부터)로 통일했다. 예전 빌드의 패킷은 거부한다.
+    private const byte Version = 2;
     public const int PacketSize = 34;
 
     public static bool TryEncode(P2pCombatMessage message, out byte[] payload)
@@ -92,7 +84,7 @@ public static class P2pCombatCodec
         P2pCombatMessageKind kind = (P2pCombatMessageKind)payload[1];
         uint actionId = BitConverter.ToUInt32(payload, 2);
         ushort sequence = BitConverter.ToUInt16(payload, 6);
-        P2pCombatActionKind actionKind = (P2pCombatActionKind)payload[8];
+        CombatActionKind actionKind = (CombatActionKind)payload[8];
         P2pCombatResolution resolution = (P2pCombatResolution)payload[9];
         Vector3 origin = ReadVector3(payload, 10);
         Vector3 direction = ReadVector3(payload, 22);
@@ -140,7 +132,7 @@ public static class P2pCombatCodec
     }
 
     private static bool IsKnown(P2pCombatMessageKind value) => value >= P2pCombatMessageKind.ActionStart && value <= P2pCombatMessageKind.ActionCancel;
-    private static bool IsKnown(P2pCombatActionKind value) => value >= P2pCombatActionKind.Punch && value <= P2pCombatActionKind.PowerStun;
+    private static bool IsKnown(CombatActionKind value) => value <= CombatActionKind.Grab;
     private static bool IsKnown(P2pCombatResolution value) => value >= P2pCombatResolution.Hit && value <= P2pCombatResolution.Evade;
 }
 

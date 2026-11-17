@@ -6,8 +6,7 @@ public sealed class P2pCombatProtocolTests
     [Test]
     public void Codec_RoundTripsPowerStunInteraction()
     {
-        P2pCombatActionKind powerStun = (P2pCombatActionKind)System.Enum.Parse(
-            typeof(P2pCombatActionKind), "PowerStun");
+        CombatActionKind powerStun = CombatActionKind.PowerStun;
         P2pCombatMessage source = new P2pCombatMessage(
             P2pCombatMessageKind.InteractionRequest,
             actionId: 44,

@@ -82,7 +82,7 @@ public sealed class DirectP2pCombatSyncTests
 
     private static P2pCombatMessage CreateMessage(P2pCombatMessageKind kind, uint actionId)
     {
-        return new P2pCombatMessage(kind, actionId, 1, P2pCombatActionKind.Punch,
+        return new P2pCombatMessage(kind, actionId, 1, CombatActionKind.Punch,
             P2pCombatResolution.Hit, Vector3.zero, Vector3.forward);
     }
 

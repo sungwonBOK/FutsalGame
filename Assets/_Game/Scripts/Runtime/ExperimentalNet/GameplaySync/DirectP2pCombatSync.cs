@@ -100,7 +100,7 @@ public sealed class DirectP2pCombatSync : MonoBehaviour
                 pendingActions.Remove(actionId);
     }
 
-    public bool TryBeginLocalAction(P2pCombatActionKind actionKind, Vector3 direction, float contactDelay, float lifetime)
+    public bool TryBeginLocalAction(CombatActionKind actionKind, Vector3 direction, float contactDelay, float lifetime)
     {
         if (!IsReady || !IsLocalHumanPlayer())
             return false;
@@ -126,7 +126,7 @@ public sealed class DirectP2pCombatSync : MonoBehaviour
             return false;
         }
 
-        if (actionKind != P2pCombatActionKind.PowerStun)
+        if (actionKind != CombatActionKind.PowerStun)
             presentation?.TryPresent(new P2pPresentationRequest(actionId, P2pPresentationRouting.FromCombat(actionKind), pending.Origin));
         return true;
     }
@@ -155,7 +155,7 @@ public sealed class DirectP2pCombatSync : MonoBehaviour
             return;
 
         TryBroadcast(new P2pCombatMessage(P2pCombatMessageKind.GrabReleased, activeGrabId, nextSequence++,
-            P2pCombatActionKind.Grab, P2pCombatResolution.Hit, transform.position, transform.forward));
+            CombatActionKind.Grab, P2pCombatResolution.Hit, transform.position, transform.forward));
         activeGrabId = 0;
     }
 
@@ -197,7 +197,7 @@ public sealed class DirectP2pCombatSync : MonoBehaviour
         switch (message.Kind)
         {
             case P2pCombatMessageKind.ActionStart:
-                if (isFromThisRemotePlayer && message.ActionKind != P2pCombatActionKind.PowerStun)
+                if (isFromThisRemotePlayer && message.ActionKind != CombatActionKind.PowerStun)
                     presentation?.TryPresent(new P2pPresentationRequest(message.ActionId, P2pPresentationRouting.FromCombat(message.ActionKind), message.Origin));
                 break;
             case P2pCombatMessageKind.InteractionRequest:
@@ -215,7 +215,7 @@ public sealed class DirectP2pCombatSync : MonoBehaviour
                     presentation?.TryCancel(message.ActionId);
                 break;
             case P2pCombatMessageKind.GrabStarted:
-                if (IsLocalHumanPlayer() && message.ActionKind == P2pCombatActionKind.Grab)
+                if (IsLocalHumanPlayer() && message.ActionKind == CombatActionKind.Grab)
                 {
                     combat.BeginP2pGrabWithRemote();
                     activeGrabId = message.ActionId;
@@ -245,7 +245,7 @@ public sealed class DirectP2pCombatSync : MonoBehaviour
         if (!TrySendInteractionRequest(senderPeerId, result))
             return false;
 
-        if (!testingConfigured && request.ActionKind == P2pCombatActionKind.Grab && resolution == P2pCombatResolution.Hit)
+        if (!testingConfigured && request.ActionKind == CombatActionKind.Grab && resolution == P2pCombatResolution.Hit)
         {
             activeGrabId = request.ActionId;
             TryBroadcast(new P2pCombatMessage(P2pCombatMessageKind.GrabStarted, request.ActionId, nextSequence++,
@@ -310,7 +310,7 @@ public sealed class DirectP2pCombatSync : MonoBehaviour
 
     private struct PendingAction
     {
-        public P2pCombatActionKind ActionKind;
+        public CombatActionKind ActionKind;
         public Vector3 Origin;
         public Vector3 Direction;
         public float ContactAt;

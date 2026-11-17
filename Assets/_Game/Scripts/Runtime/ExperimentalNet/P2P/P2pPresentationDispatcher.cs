@@ -65,13 +65,13 @@ public static class P2pPresentationProfiles
 
 public static class P2pPresentationRouting
 {
-    public static P2pPresentationAction FromCombat(P2pCombatActionKind action)
+    public static P2pPresentationAction FromCombat(CombatActionKind action)
     {
         switch (action)
         {
-            case P2pCombatActionKind.Punch: return P2pPresentationAction.Punch;
-            case P2pCombatActionKind.CrossPunch: return P2pPresentationAction.CrossPunch;
-            case P2pCombatActionKind.SlideTackle: return P2pPresentationAction.Tackle;
+            case CombatActionKind.Punch: return P2pPresentationAction.Punch;
+            case CombatActionKind.CrossPunch: return P2pPresentationAction.CrossPunch;
+            case CombatActionKind.SlideTackle: return P2pPresentationAction.Tackle;
             default: return P2pPresentationAction.Grab;
         }
     }

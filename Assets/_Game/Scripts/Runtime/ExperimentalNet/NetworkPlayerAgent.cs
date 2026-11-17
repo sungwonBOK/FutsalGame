@@ -251,14 +251,14 @@ public class NetworkPlayerAgent : NetworkBehaviour
             ballHandler?.ExecuteRequestedAction(kind, direction, possessionRevision);
     }
 
-    public void ReportConfirmedHit(ulong attackerClientId, P2pCombatActionKind kind, Vector3 attackerOrigin, uint possessionRevision)
+    public void ReportConfirmedHit(ulong attackerClientId, CombatActionKind kind, Vector3 attackerOrigin, uint possessionRevision)
     {
         if (IsSpawned && IsLocalHumanPlayer)
             ReportConfirmedHitRpc(attackerClientId, kind, attackerOrigin, possessionRevision);
     }
 
     [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Owner)]
-    private void ReportConfirmedHitRpc(ulong attackerClientId, P2pCombatActionKind kind, Vector3 attackerOrigin, uint possessionRevision)
+    private void ReportConfirmedHitRpc(ulong attackerClientId, CombatActionKind kind, Vector3 attackerOrigin, uint possessionRevision)
     {
         if (!IsServer || !IsSpawned || !GameManager.PlayActive || IsAIControlled || attackerClientId == OwnerClientId || !IsFinite(attackerOrigin)
             || !NetworkManager.ConnectedClients.TryGetValue(attackerClientId, out NetworkClient attacker)
@@ -290,10 +290,10 @@ public class NetworkPlayerAgent : NetworkBehaviour
     // ---------------- 전투 요청/결과 ----------------
 
     [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Owner)]
-    public void RequestAiContactRpc(ulong targetId, P2pCombatActionKind kind, Vector3 direction)
+    public void RequestAiContactRpc(ulong targetId, CombatActionKind kind, Vector3 direction)
     {
         if (!IsServer || !IsSpawned || IsAIControlled || !IsFinite(direction)
-            || kind < P2pCombatActionKind.Punch || kind > P2pCombatActionKind.CrossPunch
+            || kind != CombatActionKind.Punch && kind != CombatActionKind.SlideTackle && kind != CombatActionKind.CrossPunch
             || !NetworkManager.SpawnManager.SpawnedObjects.TryGetValue(targetId, out NetworkObject target)
             || !target.TryGetComponent(out NetworkPlayerAgent targetAgent) || !targetAgent.IsAIControlled)
         {
