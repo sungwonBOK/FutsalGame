@@ -135,6 +135,7 @@ Assets/
 
 - `ExperimentalNet/`
   - 확정 전 Netcode/LAN 실험 코드
+  - `LobbyController`(NetworkBehaviour)는 방 수명주기와 NetworkList 동기화만 맡고, 판단 규칙은 순수 클래스에 둔다: 경기 시작 조건 `LobbyStartGate`, 팀 배치 `LobbyTeamJoinPolicy`, 직접 P2P 참가자·준비 목록 `DirectP2p/P2pParticipantRoster`, 준비 보고 검증 `DirectP2p/P2pMatchStartGate`.
 
 ## 외부/보조 폴더
 

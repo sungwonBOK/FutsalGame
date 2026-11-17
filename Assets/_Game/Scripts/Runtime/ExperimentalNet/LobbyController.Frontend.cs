@@ -39,11 +39,11 @@ public partial class LobbyController
     public int ConnectedPlayers => !IsInRoom ? 0 : IsServer ? NetworkManager.ConnectedClientsIds.Count
         : roomService?.ActiveSession?.PlayerCount ?? p2pParticipantClientIds.Count;
     public bool IsLocalReady => IsRoomPlayerReady(LocalRoomClientId);
-    public bool OnlineMatchNeedsReady => IsInRoom && !P2pPlayerCountPolicy.CanStartWithoutDirectP2p(ConnectedPlayers, usesMpsRelaySession);
+    public bool OnlineMatchNeedsReady => LobbyStartGate.NeedsReady(IsInRoom, ConnectedPlayers, usesMpsRelaySession);
     public bool CanStartOnlineMatch => IsRoomHost && !roomBusy && string.IsNullOrEmpty(GetStartBlockReason());
-    public bool HasRoomConnectionProblem => IsInRoom && !IsMatchPlaying && OnlineMatchNeedsReady
-        && (p2pConnections?.HasFailedPeer == true ||
-            (!IsGameplayConnectionReady() && Time.realtimeSinceStartupAsDouble - meshPendingSince >= RoomConnectTimeout));
+    public bool HasRoomConnectionProblem => LobbyStartGate.HasConnectionProblem(
+        IsInRoom, IsMatchPlaying, OnlineMatchNeedsReady, p2pConnections?.HasFailedPeer == true,
+        IsGameplayConnectionReady(), Time.realtimeSinceStartupAsDouble - meshPendingSince);
     public bool CanRetryRoomConnection => HasRoomConnectionProblem && usesMpsRelaySession && !IsRoomHost;
     public string MatchStartHint => GetStartBlockReason();
 
@@ -212,28 +212,24 @@ public partial class LobbyController
 
     private string GetStartBlockReason()
     {
-        if (!IsInRoom || matchStarted.Value)
-            return "Waiting for the room connection…";
-        if (!P2pPlayerCountPolicy.IsSupported(ConnectedPlayers) || (!usesMpsRelaySession && ConnectedPlayers < 2))
-            return "Waiting for another player…";
-        if (IsServer && roomService?.ActiveSession is ISession session && session.PlayerCount != ConnectedPlayers)
-            return "Waiting for players to finish joining…";
-        if (HasRoomConnectionProblem)
-        {
-            if (!usesMpsRelaySession)
-                return "Direct LAN connection failed. Leave and use Online Play to allow relaying.";
-            return IsRoomHost ? "Match connection failed. Ask the affected player to rejoin, or create a new room."
-                : "Match connection failed. Reconnect to the room and try again.";
-        }
-        if (IsServer && UnassignedHumanCount() != 0)
-            return "Every player needs a team.";
-        if (!OnlineMatchNeedsReady)
-            return string.Empty;
-        if (!IsGameplayConnectionReady())
-            return "Connecting players for the match…";
-        if (!AreAllParticipantsGameReady())
-            return "Waiting for players to ready up…";
-        return IsRoomHost ? string.Empty : "Waiting for the host to start…";
+        bool inRoom = IsInRoom;
+        if (!inRoom)
+            return LobbyStartGate.GetBlockReason(default);
+
+        int sessionPlayerCount = roomService?.ActiveSession is ISession session
+            ? session.PlayerCount
+            : LobbyStartInputs.NoSession;
+        return LobbyStartGate.GetBlockReason(new LobbyStartInputs(
+            inRoom,
+            matchStarted.Value,
+            ConnectedPlayers,
+            usesMpsRelaySession,
+            IsServer,
+            sessionPlayerCount,
+            HasRoomConnectionProblem,
+            IsServer ? UnassignedHumanCount() : 0,
+            IsGameplayConnectionReady(),
+            AreAllParticipantsGameReady()));
     }
 
     private bool IsGameplayConnectionReady() => p2pConnections?.IsMeshOpen == true
@@ -316,6 +312,9 @@ public partial class LobbyController
 
     private async Task ReleaseRoomAsync()
     {
+        // 방 ID를 비우기 전에 직접 연결부터 닫는다. 네트워크 종료 중 접속 해제 콜백이 참가자 목록을 바꿔도
+        // 닫힌 메시를 빈 방 ID로 다시 설정하지 않게 한다.
+        StopP2pSignaling();
         activeRoom = null;
         roomList = Array.Empty<MpsRoomDefinition>();
         lanMenu = false;

@@ -5,6 +5,13 @@
 
 현재 체크아웃 기준의 구현 상태만 기록한다. 세부 설계나 작업 이력은 이 문서에 길게 누적하지 않는다.
 
+## 2026-11-17 로비 컨트롤러 정리와 방 나가기 예외 수정
+
+- 호스트가 경기 중 방을 나갈 때 나던 `ArgumentException: A room ID is required.`를 고쳤다. `ReleaseRoomAsync`가 방 ID를 비우기 전에 직접 P2P 신호·메시를 먼저 멈추고, `ConfigureP2pPeers`는 메시가 없거나 방 ID가 비었거나 네트워크가 꺼지는 중이면 아무것도 하지 않는다(`P2pParticipantRoster.CanConfigureMesh`).
+- 경기 시작 조건은 순수 `ExperimentalNet/LobbyStartGate`(`LobbyStartInputs` 스냅숏 → 막힌 이유 문구), 직접 P2P 참가자·준비 목록 규칙은 순수 `ExperimentalNet/DirectP2p/P2pParticipantRoster`가 맡는다. `LobbyController`는 결과만 NetworkList에 적용한다. 안내 문구와 우선순위는 그대로다.
+- 런타임에서 쓰이지 않던 `P2pMatchStartGate.CanStart`를 지웠다. 준비 보고 검증(`CanAcceptReadinessReport`)은 남았다.
+- 검증: Unity Editor(Unity MCP) EditMode 전체 296/296 통과. 새 테스트는 `LobbyStartGateTests`, `P2pParticipantRosterTests`다. 실제 방 나가기는 새 빌드에서 호스트·게스트 각각 경기 중 나가기로 콘솔 예외가 없는지 수동 확인해야 한다.
+
 ## 2026-11-17 격투 권한 경계 2단계
 
 - `Combat/` 폴더는 더 이상 `ExperimentalNet` 타입을 참조하지 않는다. `CombatController`는 833줄에서 596줄로 줄었다.

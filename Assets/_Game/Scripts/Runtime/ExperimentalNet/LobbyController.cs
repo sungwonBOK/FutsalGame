@@ -186,42 +186,41 @@ public partial class LobbyController : NetworkBehaviour
 
     private void ConfigureP2pPeers()
     {
-        if (p2pConnections == null || NetworkManager == null || !NetworkManager.IsListening)
+        // 방을 나가는 중(방 ID를 비웠거나 네트워크가 꺼지는 중)에는 참가자 목록이 바뀌어도 메시를 건드리지 않는다.
+        if (NetworkManager == null || !P2pParticipantRoster.CanConfigureMesh(
+                p2pConnections != null, p2pRoomId, NetworkManager.IsListening, NetworkManager.ShutdownInProgress))
             return;
 
-        List<ulong> peerClientIds = new List<ulong>(p2pParticipantClientIds.Count);
-        for (int i = 0; i < p2pParticipantClientIds.Count; i++)
-            peerClientIds.Add(p2pParticipantClientIds[i]);
-
-        p2pConnections.Configure(p2pRoomId, NetworkManager.LocalClientId, peerClientIds);
+        p2pConnections.Configure(p2pRoomId, NetworkManager.LocalClientId, SnapshotClientIds(p2pParticipantClientIds));
         UpdateP2pSessionStatus();
     }
+
+    private readonly List<ulong> rosterRemovals = new List<ulong>();
+    private readonly List<ulong> rosterAdditions = new List<ulong>();
 
     private void RefreshP2pParticipants()
     {
         if (!IsServer || NetworkManager == null)
             return;
 
-        List<ulong> connected = SortedConnectedClients();
-        for (int i = p2pParticipantClientIds.Count - 1; i >= 0; i--)
-            if (!connected.Contains(p2pParticipantClientIds[i]) || !signalingReadyClients.Contains(p2pParticipantClientIds[i]))
-                p2pParticipantClientIds.RemoveAt(i);
+        P2pParticipantRoster.Plan(
+            SnapshotClientIds(p2pParticipantClientIds), SortedConnectedClients(), signalingReadyClients,
+            rosterRemovals, rosterAdditions);
+        foreach (ulong clientId in rosterRemovals)
+            p2pParticipantClientIds.Remove(clientId);
+        foreach (ulong clientId in rosterAdditions)
+            p2pParticipantClientIds.Add(clientId);
 
-        foreach (ulong clientId in connected)
-            if (signalingReadyClients.Contains(clientId) && !p2pParticipantClientIds.Contains(clientId))
-                p2pParticipantClientIds.Add(clientId);
+        List<ulong> participants = SnapshotClientIds(p2pParticipantClientIds);
+        RemoveFlagsOutside(p2pMeshReadyClientIds, participants);
+        RemoveFlagsOutside(gameReadyClientIds, participants);
+    }
 
-        for (int i = p2pMeshReadyClientIds.Count - 1; i >= 0; i--)
-        {
-            if (!p2pParticipantClientIds.Contains(p2pMeshReadyClientIds[i]))
-                p2pMeshReadyClientIds.RemoveAt(i);
-        }
-
-        for (int i = gameReadyClientIds.Count - 1; i >= 0; i--)
-        {
-            if (!p2pParticipantClientIds.Contains(gameReadyClientIds[i]))
-                gameReadyClientIds.RemoveAt(i);
-        }
+    private void RemoveFlagsOutside(NetworkList<ulong> flags, List<ulong> participants)
+    {
+        P2pParticipantRoster.RetainOnly(SnapshotClientIds(flags), participants, rosterRemovals);
+        foreach (ulong clientId in rosterRemovals)
+            flags.Remove(clientId);
     }
 
     [Rpc(SendTo.Server)]
@@ -246,16 +245,8 @@ public partial class LobbyController : NetworkBehaviour
             p2pMeshReadyClientIds.RemoveAt(index);
     }
 
-    private bool AreAllP2pParticipantsMeshReady()
-    {
-        foreach (ulong clientId in p2pParticipantClientIds)
-        {
-            if (!p2pMeshReadyClientIds.Contains(clientId))
-                return false;
-        }
-
-        return true;
-    }
+    private bool AreAllP2pParticipantsMeshReady() =>
+        P2pParticipantRoster.AllFlagged(SnapshotClientIds(p2pParticipantClientIds), SnapshotClientIds(p2pMeshReadyClientIds));
 
     [Rpc(SendTo.Server)]
     private void SetGameReadyRpc(bool isReady, RpcParams rpcParams = default)
@@ -285,16 +276,8 @@ public partial class LobbyController : NetworkBehaviour
             gameReadyClientIds.RemoveAt(index);
     }
 
-    private bool AreAllParticipantsGameReady()
-    {
-        foreach (ulong clientId in p2pParticipantClientIds)
-        {
-            if (!gameReadyClientIds.Contains(clientId))
-                return false;
-        }
-
-        return true;
-    }
+    private bool AreAllParticipantsGameReady() =>
+        P2pParticipantRoster.AllFlagged(SnapshotClientIds(p2pParticipantClientIds), SnapshotClientIds(gameReadyClientIds));
 
     private void ClearGameReady()
     {

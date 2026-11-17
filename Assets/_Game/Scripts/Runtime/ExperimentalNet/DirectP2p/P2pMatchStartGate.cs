@@ -1,24 +1,11 @@
 using System.Collections.Generic;
 
-/// <summary>Pure match-start and readiness-report policy for the direct mesh.</summary>
+/// <summary>
+/// 직접 메시 준비 보고를 받아들일지 정하는 순수 규칙.
+/// 경기 시작 조건은 <see cref="LobbyStartGate"/>가 맡는다.
+/// </summary>
 public static class P2pMatchStartGate
 {
-    public static bool CanStart(
-        bool isMpsSession,
-        IEnumerable<ulong> participants,
-        IEnumerable<ulong> meshReadyParticipants,
-        IEnumerable<ulong> gameReadyParticipants)
-    {
-        int participantCount = Count(participants);
-        if (!isMpsSession || participantCount < 1 || participantCount > MpsRoomDefinition.MaximumPlayers)
-            return false;
-        if (participantCount == 1)
-            return true;
-
-        return ContainsAll(participants, meshReadyParticipants)
-            && ContainsAll(participants, gameReadyParticipants);
-    }
-
     public static bool CanAcceptReadinessReport(
         string activeRoomId,
         string reportRoomId,
@@ -30,16 +17,6 @@ public static class P2pMatchStartGate
             && Contains(participants, senderPeerId);
     }
 
-    private static bool ContainsAll(IEnumerable<ulong> expected, IEnumerable<ulong> actual)
-    {
-        if (expected == null || actual == null)
-            return false;
-        foreach (ulong peerId in expected)
-            if (!Contains(actual, peerId))
-                return false;
-        return true;
-    }
-
     private static bool Contains(IEnumerable<ulong> ids, ulong peerId)
     {
         if (ids == null)
@@ -48,14 +25,5 @@ public static class P2pMatchStartGate
             if (id == peerId)
                 return true;
         return false;
-    }
-
-    private static int Count(IEnumerable<ulong> ids)
-    {
-        int count = 0;
-        if (ids != null)
-            foreach (ulong ignored in ids)
-                count++;
-        return count;
     }
 }
