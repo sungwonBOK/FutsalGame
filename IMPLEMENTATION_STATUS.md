@@ -5,6 +5,13 @@
 
 현재 체크아웃 기준의 구현 상태만 기록한다. 세부 설계나 작업 이력은 이 문서에 길게 누적하지 않는다.
 
+## 2026-11-17 경기 리셋 인터페이스
+
+- 킥오프·득점·종료 리셋은 `Match/IMatchResettable`(`ResetForMatch(MatchResetScope)`)을 구현한 컴포넌트가 스스로 처리한다. `Match/MatchReset.Apply`가 선수 오브젝트의 모든 구현을 부르고, 한 컴포넌트가 예외를 던져도 로그를 남기고 나머지를 계속 리셋한다.
+- `Kickoff` 범위: `CharacterState`, `CharacterLocomotion`, `PlayerInput`, `PlayerBallHandler`, `CombatController`. `NewMatch` 범위: `PowerGauge`, `PowerActivationController`. `GameManager`는 더 이상 각 시스템 타입을 알지 않으며, 새 경기 게이지 리셋은 씬 전체 검색 대신 등록된 선수에게 적용한다.
+- 버그 수정: 온라인 게스트가 소유한 선수는 킥오프 때 소유자 쪽에서 공 입력만 리셋되어 스태미나·회피/전투 쿨다운·잡기·직접 P2P 스턴·준비된 입력이 남았다. `NetworkPlayerAgent.ServerRequestKickoffReset`(이전 `ServerRequestTeleport`)이 소유자 쪽에서도 같은 `Kickoff` 리셋을 실행한다.
+- 검증: Unity Editor(Unity MCP) EditMode 전체 303/303 통과. 새 테스트는 `MatchResetApplyTests`다. 온라인 게스트가 스태미나를 다 쓴 상태에서 득점이 나면 킥오프 뒤 스태미나가 가득 차는지 수동 확인해야 한다.
+
 ## 2026-11-17 로비 컨트롤러 정리와 방 나가기 예외 수정
 
 - 호스트가 경기 중 방을 나갈 때 나던 `ArgumentException: A room ID is required.`를 고쳤다. `ReleaseRoomAsync`가 방 ID를 비우기 전에 직접 P2P 신호·메시를 먼저 멈추고, `ConfigureP2pPeers`는 메시가 없거나 방 ID가 비었거나 네트워크가 꺼지는 중이면 아무것도 하지 않는다(`P2pParticipantRoster.CanConfigureMesh`).

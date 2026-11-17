@@ -1,6 +1,6 @@
 using UnityEngine;
 
-public class PlayerInput : MonoBehaviour
+public class PlayerInput : MonoBehaviour, IMatchResettable
 {
     private const float SprintBoostDoubleTapWindow = 0.25f;
 
@@ -117,6 +117,12 @@ public class PlayerInput : MonoBehaviour
 
         fallbackForward.y = 0f;
         return fallbackForward.sqrMagnitude > 0.0001f ? fallbackForward.normalized : Vector3.forward;
+    }
+
+    public void ResetForMatch(MatchResetScope scope)
+    {
+        if (scope == MatchResetScope.Kickoff)
+            ClearPreparedActions();
     }
 
     public void ClearPreparedActions()

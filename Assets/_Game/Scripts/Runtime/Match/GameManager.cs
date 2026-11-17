@@ -219,7 +219,7 @@ public class GameManager : MonoBehaviour
         OpponentScore = 0;
         TimeRemaining = matchDuration;
         scoringLocked = false;
-        ResetPowerGauges();
+        ResetRegisteredCharacters(MatchResetScope.NewMatch);
 
         yield return StartCoroutine(KickoffRoutine());
     }
@@ -410,13 +410,14 @@ public class GameManager : MonoBehaviour
 
         // 네트워크 선수는 이동 권한이 소유자에게 있으므로 여기서 직접 옮기면 곧 덮어써진다.
         // 서버가 소유자에게 이동을 지시하고, 클라이언트는 자기 차례를 기다린다.
+        // 소유자 쪽 상태(스태미나, 쿨다운 등)는 소유자가 같은 리셋을 실행해야 맞춰진다.
         NetworkPlayerAgent agent = t.GetComponent<NetworkPlayerAgent>();
         if (agent != null && agent.IsSpawned)
-            agent.ServerRequestTeleport(pos, rot);
+            agent.ServerRequestKickoffReset(pos, rot);
         else
             ApplyTransformReset(t, pos, rot);
 
-        ClearCharacterState(t);
+        MatchReset.Apply(t.gameObject, MatchResetScope.Kickoff);
     }
 
     private void ApplyTransformReset(Transform t, Vector3 pos, Quaternion rot)
@@ -431,34 +432,18 @@ public class GameManager : MonoBehaviour
         t.rotation = rot;
     }
 
-    /// <summary>기절·이동·전투·입력 등 로컬 상태를 초기화한다(트랜스폼과 달리 어디서 돌아도 안전).</summary>
-    private void ClearCharacterState(Transform t)
+    /// <summary>등록된 모든 선수에게 리셋을 적용한다(위치는 건드리지 않는다).</summary>
+    private void ResetRegisteredCharacters(MatchResetScope scope)
     {
-        CharacterState cs = t.GetComponent<CharacterState>();
-        if (cs != null) cs.ResetState(); // 기절 등 초기화
-
-        CharacterLocomotion locomotion = t.GetComponent<CharacterLocomotion>();
-        if (locomotion != null) locomotion.ResetMobilityState();
-
-        PlayerInput playerInput = t.GetComponent<PlayerInput>();
-        if (playerInput != null) playerInput.ClearPreparedActions();
-
-        if (t.TryGetComponent(out PlayerBallHandler ballHandler))
-            ballHandler.ResetBallInput();
-
-        CombatController combat = t.GetComponent<CombatController>();
-        if (combat != null) combat.ResetCombatState();
-    }
-
-    private static void ResetPowerGauges()
-    {
-        foreach (PowerActivationController activation in FindObjectsByType<PowerActivationController>())
-            activation.ResetForNewMatch();
-
-        foreach (PowerGauge gauge in FindObjectsByType<PowerGauge>())
+        for (int i = registeredCharacters.Count - 1; i >= 0; i--)
         {
-            if (gauge.GetComponent<PowerActivationController>() == null)
-                gauge.ResetGauge();
+            Transform target = registeredCharacters[i].Target;
+            if (target == null)
+            {
+                registeredCharacters.RemoveAt(i); // 파괴된(디스폰된) 선수 정리
+                continue;
+            }
+            MatchReset.Apply(target.gameObject, scope);
         }
     }
 

@@ -408,17 +408,21 @@ public class NetworkPlayerAgent : NetworkBehaviour
     /// 이동은 소유자 권한이라 서버가 남의 캐릭터를 직접 옮겨봐야 곧 덮어써진다.
     /// 그래서 실제 이동은 소유자에게 시켜야 한다.
     /// </summary>
-    public void ServerRequestTeleport(Vector3 position, Quaternion rotation)
+    /// <summary>
+    /// 킥오프 리셋을 소유자에게 지시한다. 이동·스태미나·쿨다운처럼 소유자 쪽에서 도는 상태는
+    /// 소유자가 직접 리셋해야 하므로, 위치 이동과 함께 같은 경기 리셋을 소유자 쪽에서도 실행한다.
+    /// </summary>
+    public void ServerRequestKickoffReset(Vector3 position, Quaternion rotation)
     {
         if (!IsServer || !IsSpawned) return;
 
-        TeleportRpc(position, rotation);
+        KickoffResetRpc(position, rotation);
     }
 
     [Rpc(SendTo.Owner)]
-    private void TeleportRpc(Vector3 position, Quaternion rotation)
+    private void KickoffResetRpc(Vector3 position, Quaternion rotation)
     {
-        ballHandler?.ResetBallInput();
+        MatchReset.Apply(gameObject, MatchResetScope.Kickoff);
         Rigidbody body = GetComponent<Rigidbody>();
         if (body != null && !body.isKinematic)
         {

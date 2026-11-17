@@ -11,7 +11,7 @@ using UnityEngine;
 /// 이때 공을 건드리는 부분은 어차피 권한 검사에서 막히므로 상태가 어긋나지 않는다.
 /// </summary>
 [RequireComponent(typeof(CharacterState))]
-public class PlayerBallHandler : MonoBehaviour
+public class PlayerBallHandler : MonoBehaviour, IMatchResettable
 {
     public static PlayerBallHandler CurrentOwner =>
         BallController.ActiveBall != null ? BallController.ActiveBall.CurrentOwner : null;
@@ -364,6 +364,12 @@ public class PlayerBallHandler : MonoBehaviour
     {
         ResetBallInput();
         possession?.ClearIfOwner();
+    }
+
+    public void ResetForMatch(MatchResetScope scope)
+    {
+        if (scope == MatchResetScope.Kickoff)
+            ResetBallInput();
     }
 
     public void ResetBallInput()

@@ -3,7 +3,7 @@ using UnityEngine;
 [DisallowMultipleComponent]
 [RequireComponent(typeof(CharacterMotor))]
 [RequireComponent(typeof(CharacterState))]
-public class CharacterLocomotion : MonoBehaviour
+public class CharacterLocomotion : MonoBehaviour, IMatchResettable
 {
     [SerializeField] private CharacterMovementConfig config;
 
@@ -152,6 +152,12 @@ public class CharacterLocomotion : MonoBehaviour
         motor.CancelDash();
         RefreshMovementProfile();
         motor.SetMovement(Vector3.zero, activeMovementProfile);
+    }
+
+    public void ResetForMatch(MatchResetScope scope)
+    {
+        if (scope == MatchResetScope.Kickoff)
+            ResetMobilityState();
     }
 
     public void ResetMobilityState()

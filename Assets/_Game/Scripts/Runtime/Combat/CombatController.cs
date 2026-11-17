@@ -17,7 +17,7 @@ using UnityEngine;
 /// </summary>
 [RequireComponent(typeof(CharacterState))]
 [RequireComponent(typeof(CharacterMotor))]
-public class CombatController : MonoBehaviour, ICombatLocalEffects
+public class CombatController : MonoBehaviour, ICombatLocalEffects, IMatchResettable
 {
     [Header("Config")]
     [SerializeField] private CombatConfig config;
@@ -341,6 +341,12 @@ public class CombatController : MonoBehaviour, ICombatLocalEffects
                     hitThisSlide.Add(victim);
             }
         }
+    }
+
+    public void ResetForMatch(MatchResetScope scope)
+    {
+        if (scope == MatchResetScope.Kickoff)
+            ResetCombatState();
     }
 
     public void ResetCombatState()

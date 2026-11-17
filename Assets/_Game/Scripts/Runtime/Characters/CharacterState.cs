@@ -11,7 +11,7 @@ using UnityEngine;
 ///  - 회피 무적은 소유자가 시작하므로, 소유자가 서버에 알려줘야 서버 판정에서도 인정된다.
 /// </summary>
 [RequireComponent(typeof(Rigidbody))]
-public class CharacterState : MonoBehaviour
+public class CharacterState : MonoBehaviour, IMatchResettable
 {
     private Rigidbody rb;
     private NetworkPlayerAgent netAgent;
@@ -145,6 +145,12 @@ public class CharacterState : MonoBehaviour
     }
 
     /// <summary>기절 등 상태를 초기화한다(킥오프 리셋용).</summary>
+    public void ResetForMatch(MatchResetScope scope)
+    {
+        if (scope == MatchResetScope.Kickoff)
+            ResetState();
+    }
+
     public void ResetState()
     {
         IsStunned = false;

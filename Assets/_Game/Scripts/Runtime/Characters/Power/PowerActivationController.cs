@@ -1,7 +1,7 @@
 using UnityEngine;
 
 [RequireComponent(typeof(PowerGauge))]
-public class PowerActivationController : MonoBehaviour
+public class PowerActivationController : MonoBehaviour, IMatchResettable
 {
     private readonly PowerActivationState state = new PowerActivationState();
     private PowerGauge gauge;
@@ -32,6 +32,12 @@ public class PowerActivationController : MonoBehaviour
         EnsureGauge();
         gauge?.ResetGauge();
         return true;
+    }
+
+    public void ResetForMatch(MatchResetScope scope)
+    {
+        if (scope == MatchResetScope.NewMatch)
+            ResetForNewMatch();
     }
 
     public void ResetForNewMatch()

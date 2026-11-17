@@ -75,6 +75,7 @@ Assets/
 
 - `Match/`
   - 경기 상태, 점수, 시간, 득점, 리셋
+  - 리셋 규칙: 경기 리셋 때 지워야 할 상태를 가진 컴포넌트는 `IMatchResettable`을 구현한다. `GameManager`는 `MatchReset.Apply`로 선수 오브젝트를 통째로 리셋하며 각 시스템 타입을 알지 않는다.
 
 - `Characters/`
   - 캐릭터 이동, 상태, 애니메이션 연동

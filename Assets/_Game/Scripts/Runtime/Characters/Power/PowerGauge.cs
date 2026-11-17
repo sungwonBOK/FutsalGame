@@ -1,6 +1,6 @@
 using UnityEngine;
 
-public class PowerGauge : MonoBehaviour
+public class PowerGauge : MonoBehaviour, IMatchResettable
 {
     [SerializeField] private PowerGaugeConfig config;
 
@@ -31,6 +31,12 @@ public class PowerGauge : MonoBehaviour
 
         AddAmount(amount);
         return true;
+    }
+
+    public void ResetForMatch(MatchResetScope scope)
+    {
+        if (scope == MatchResetScope.NewMatch)
+            ResetGauge();
     }
 
     public void ResetGauge()
