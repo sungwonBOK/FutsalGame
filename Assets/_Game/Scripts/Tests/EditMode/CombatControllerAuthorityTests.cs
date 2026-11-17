@@ -1,0 +1,184 @@
+using System.Collections.Generic;
+using System.Reflection;
+using NUnit.Framework;
+using UnityEngine;
+
+public class CombatControllerAuthorityTests
+{
+    private readonly List<GameObject> created = new List<GameObject>();
+
+    [TearDown]
+    public void TearDown()
+    {
+        foreach (GameObject go in created)
+            Object.DestroyImmediate(go);
+        created.Clear();
+    }
+
+    [Test]
+    public void WithoutAnInjectedAuthority_PunchStillStunsTheTargetInFront()
+    {
+        CombatController attacker = CreateCombatant("Attacker", Vector3.zero);
+        CharacterState target = CreateCombatant("Target", Vector3.forward).GetComponent<CharacterState>();
+        Physics.SyncTransforms();
+
+        attacker.Punch(Vector3.forward);
+
+        Assert.That(target.IsStunned, Is.True);
+    }
+
+    [Test]
+    public void WhenTheAuthorityHandlesThePunchElsewhere_TheTargetInFrontIsNotHitHere()
+    {
+        CombatController attacker = CreateCombatant("Attacker", Vector3.zero);
+        CharacterState target = CreateCombatant("Target", Vector3.forward).GetComponent<CharacterState>();
+        FakeCombatAuthority authority = new FakeCombatAuthority { NextResult = CombatSubmitResult.HandledElsewhere };
+        attacker.SetAuthority(authority);
+        Physics.SyncTransforms();
+
+        attacker.Punch(Vector3.forward);
+
+        Assert.That(target.IsStunned, Is.False);
+    }
+
+    [Test]
+    public void WhenTheAuthorityResolvesHere_TheHitIsAppliedAndItsPresentationAndRewardGoThroughTheAuthority()
+    {
+        CombatController attacker = CreateCombatant("Attacker", Vector3.zero);
+        CharacterState target = CreateCombatant("Target", Vector3.forward).GetComponent<CharacterState>();
+        FakeCombatAuthority authority = new FakeCombatAuthority { NextResult = CombatSubmitResult.ResolveHere };
+        attacker.SetAuthority(authority);
+        Physics.SyncTransforms();
+
+        attacker.Punch(Vector3.forward);
+
+        Assert.That(target.IsStunned, Is.True);
+        Assert.That(authority.Submitted, Has.Count.EqualTo(1));
+        Assert.That(authority.Submitted[0].kind, Is.EqualTo(CombatActionKind.Punch));
+        Assert.That(authority.PublishedVictims, Is.EqualTo(new[] { target }));
+        Assert.That(authority.Awarded, Is.EqualTo(new[] { PowerGaugeGainSource.BasicPunchHit }));
+    }
+
+    [TestCase(CombatActionKind.CrossPunch)]
+    [TestCase(CombatActionKind.SlideTackle)]
+    [TestCase(CombatActionKind.PowerStun)]
+    public void EachActionIsSubmittedToTheAuthorityAndNotResolvedHereWhenHandledElsewhere(CombatActionKind kind)
+    {
+        CombatController attacker = CreateCombatant("Attacker", Vector3.zero);
+        CharacterState target = CreateCombatant("Target", Vector3.forward * 0.5f).GetComponent<CharacterState>();
+        FakeCombatAuthority authority = new FakeCombatAuthority
+        {
+            NextResult = CombatSubmitResult.HandledElsewhere,
+            CanResolveHitsValue = false,
+        };
+        attacker.SetAuthority(authority);
+        Physics.SyncTransforms();
+
+        Perform(attacker, kind, Vector3.forward);
+        InvokePrivate(attacker, "FixedUpdate");
+
+        Assert.That(authority.Submitted, Has.Count.EqualTo(1));
+        Assert.That(authority.Submitted[0].kind, Is.EqualTo(kind));
+        Assert.That(authority.Submitted[0].requested, Is.EqualTo(Vector3.forward));
+        Assert.That(target.IsStunned, Is.False);
+    }
+
+    [Test]
+    public void APunchOnCooldownIsNotSubmittedAgain()
+    {
+        CombatController attacker = CreateCombatant("Attacker", Vector3.zero);
+        FakeCombatAuthority authority = new FakeCombatAuthority { NextResult = CombatSubmitResult.HandledElsewhere };
+        attacker.SetAuthority(authority);
+
+        attacker.Punch(Vector3.forward);
+        attacker.Punch(Vector3.forward);
+
+        Assert.That(authority.Submitted, Has.Count.EqualTo(1));
+    }
+
+    [TestCase(CombatSubmitResult.HandledElsewhere, true)]
+    [TestCase(CombatSubmitResult.Rejected, false)]
+    public void PowerStunReportsWhetherTheActionStartedElsewhere(CombatSubmitResult result, bool expected)
+    {
+        CombatController attacker = CreateCombatant("Attacker", Vector3.zero);
+        attacker.SetAuthority(new FakeCombatAuthority { NextResult = result });
+
+        Assert.That(attacker.TryPowerStun(Vector3.forward), Is.EqualTo(expected));
+    }
+
+    [Test]
+    public void ClearingTheAuthorityReturnsToOfflineResolution()
+    {
+        CombatController attacker = CreateCombatant("Attacker", Vector3.zero);
+        CharacterState target = CreateCombatant("Target", Vector3.forward).GetComponent<CharacterState>();
+        attacker.SetAuthority(new FakeCombatAuthority { NextResult = CombatSubmitResult.HandledElsewhere });
+        attacker.SetAuthority(null);
+        Physics.SyncTransforms();
+
+        attacker.Punch(Vector3.forward);
+
+        Assert.That(target.IsStunned, Is.True);
+    }
+
+    private static void Perform(CombatController combat, CombatActionKind kind, Vector3 direction)
+    {
+        switch (kind)
+        {
+            case CombatActionKind.Punch: combat.Punch(direction); break;
+            case CombatActionKind.CrossPunch: combat.CrossPunch(direction); break;
+            case CombatActionKind.SlideTackle: combat.SlideTackle(direction); break;
+            case CombatActionKind.PowerStun: combat.TryPowerStun(direction); break;
+        }
+    }
+
+    private CombatController CreateCombatant(string name, Vector3 position)
+    {
+        GameObject go = new GameObject(name);
+        created.Add(go);
+        go.transform.position = position;
+        go.AddComponent<Rigidbody>();
+        go.AddComponent<SphereCollider>();
+        CharacterState state = go.AddComponent<CharacterState>();
+        CharacterMotor motor = go.AddComponent<CharacterMotor>();
+        CharacterLocomotion locomotion = go.AddComponent<CharacterLocomotion>();
+        CombatController combat = go.AddComponent<CombatController>();
+
+        InvokePrivate(state, "Awake");
+        InvokePrivate(motor, "Awake");
+        InvokePrivate(locomotion, "Awake");
+        InvokePrivate(combat, "Awake");
+        InvokePrivate(go.GetComponent<DefenseController>(), "Awake");
+        return combat;
+    }
+
+    private static void InvokePrivate(object target, string methodName)
+    {
+        target.GetType()
+            .GetMethod(methodName, BindingFlags.Instance | BindingFlags.NonPublic)
+            .Invoke(target, null);
+    }
+
+    /// <summary>네트워크 경계를 대신하는 가짜 권한. 제출된 동작과 피격 결과를 기록한다.</summary>
+    private sealed class FakeCombatAuthority : ICombatAuthority
+    {
+        public CombatSubmitResult NextResult = CombatSubmitResult.ResolveHere;
+        public bool CanResolveHitsValue = true;
+        public readonly List<(CombatActionKind kind, Vector3 locked, Vector3 requested)> Submitted =
+            new List<(CombatActionKind, Vector3, Vector3)>();
+        public readonly List<CharacterState> PublishedVictims = new List<CharacterState>();
+        public readonly List<PowerGaugeGainSource> Awarded = new List<PowerGaugeGainSource>();
+
+        public bool CanResolveHits => CanResolveHitsValue;
+
+        public CombatSubmitResult Submit(CombatActionKind kind, Vector3 lockedDirection, Vector3 requestedDirection)
+        {
+            Submitted.Add((kind, lockedDirection, requestedDirection));
+            return NextResult;
+        }
+
+        public void PublishHit(CharacterState victim, Vector3 hitPosition, Vector3 hitDirection) =>
+            PublishedVictims.Add(victim);
+
+        public void AwardPower(PowerGaugeGainSource source) => Awarded.Add(source);
+    }
+}

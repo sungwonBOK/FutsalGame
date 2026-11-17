@@ -5,6 +5,13 @@
 
 현재 체크아웃 기준의 구현 상태만 기록한다. 세부 설계나 작업 이력은 이 문서에 길게 누적하지 않는다.
 
+## 2026-11-17 격투 권한 경계
+
+- `CombatController`의 펀치·크로스 펀치·슬라이딩 태클·파워스턴은 `ICombatAuthority.Submit` 한 곳을 거친다. 오프라인, 게스트→호스트 RPC, 호스트 판정+방송, 직접 P2P 중 어느 경로로 갈지는 동작할 때마다 `CombatRoutePolicy`가 고른다. 피격 연출 방송과 파워 게이지 지급도 권한 구현이 처리한다. 동작과 수치는 바꾸지 않았다.
+- 온라인 선수는 `NetworkPlayerAgent`가 스폰 시 `NetworkCombatAuthority`를 주입하고 디스폰 시 해제한다. 프리팹과 씬은 바꾸지 않았다. `CombatActionKind` enum은 `Combat/CombatActionKind.cs`로 옮겼고, RPC 직렬화 값은 그대로다.
+- 남은 범위: 직접 P2P 수신 쪽 메서드(`ResolveP2pInteraction` 등), 잡기, AI 접촉 확인은 여전히 `CombatController`가 `NetworkPlayerAgent`를 직접 참조한다. P2P 접촉 지연 값은 `NetworkCombatAuthority`에 하드코딩되어 있다.
+- 검증: Unity 6000.5.3f1 batch mode EditMode 전체가 통과했다. 새 테스트는 `CombatRoutePolicyTests`, `CombatControllerAuthorityTests`다. `NetworkCombatAuthority` 자체는 NGO 스폰이 필요해 자동 테스트하지 못했다. 오프라인 Play Mode, 사람 1+AI 3, Host+Guest 직접 P2P, 호스트의 AI 공격을 수동으로 확인해야 한다.
+
 ## 2026-11-15 호스트 공 판정
 
 - 호스트가 사람·AI의 공 획득과 해제, 드리블, 슛·패스 물리, 득점과 킥오프 공 리셋을 처리한다. 기존 NGO `NetworkTransform`이 위치·회전을 보내고, `NetworkBall`이 소유자와 소유 변경 번호를 함께 복제한다.

@@ -1,0 +1,29 @@
+using UnityEngine;
+
+/// <summary>오프라인 경기: 모든 판정과 연출을 이 프로세스에서 바로 처리한다.</summary>
+public sealed class OfflineCombatAuthority : ICombatAuthority
+{
+    private readonly ICombatLocalEffects effects;
+
+    public OfflineCombatAuthority(ICombatLocalEffects effects)
+    {
+        this.effects = effects;
+    }
+
+    public bool CanResolveHits => true;
+
+    public CombatSubmitResult Submit(CombatActionKind kind, Vector3 lockedDirection, Vector3 requestedDirection)
+    {
+        if (HasActionPresentation(kind))
+            effects.PlayActionPresentationLocal(kind);
+        return CombatSubmitResult.ResolveHere;
+    }
+
+    public void PublishHit(CharacterState victim, Vector3 hitPosition, Vector3 hitDirection) =>
+        effects.PlayHitPresentationLocal(hitPosition, hitDirection, involvesLocalPlayer: true);
+
+    public void AwardPower(PowerGaugeGainSource source) => effects.AddPowerLocal(source);
+
+    /// <summary>파워스턴은 별도 동작 모션 없이 대상의 스턴만 보여준다.</summary>
+    public static bool HasActionPresentation(CombatActionKind kind) => kind != CombatActionKind.PowerStun;
+}

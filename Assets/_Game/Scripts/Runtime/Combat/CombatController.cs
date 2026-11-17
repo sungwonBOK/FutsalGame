@@ -10,10 +10,14 @@ using UnityEngine;
 ///  - 맞았는지 판정과 그 결과(기절/넉백/공 뺏기)는 서버만 처리한다.
 ///  - 연출(이펙트/소리/카메라 흔들림)은 서버가 모두에게 재생시킨다.
 /// 오프라인 플레이에서는 전부 로컬에서 그대로 처리된다.
+///
+/// 내가 시작하는 동작(펀치/크로스/태클/파워스턴)을 어디서 판정하고 누가 연출할지는
+/// <see cref="ICombatAuthority"/>가 정한다. 이 클래스는 쿨다운, 대상 탐색, 피격 적용만 한다.
+/// 직접 P2P로 받은 판정 요청 처리와 잡기는 아직 이 클래스에 남아 있다.
 /// </summary>
 [RequireComponent(typeof(CharacterState))]
 [RequireComponent(typeof(CharacterMotor))]
-public class CombatController : MonoBehaviour
+public class CombatController : MonoBehaviour, ICombatLocalEffects
 {
     private const float PowerStunDuration = 0.7f;
 
@@ -50,13 +54,24 @@ public class CombatController : MonoBehaviour
     /// <summary>온라인 경기로 스폰된 선수인지.</summary>
     private bool IsNetworked => netAgent != null && netAgent.IsSpawned;
 
-    /// <summary>내가 조종하지만 서버는 아닌 경우 — 판정을 서버에 맡겨야 한다.</summary>
-    private bool ForwardsToServer => IsNetworked && netAgent.IsOwner && !netAgent.IsServer;
-
-    /// <summary>맞았는지 판정해도 되는지. 오프라인이면 항상, 온라인이면 서버만.</summary>
+    /// <summary>
+    /// 받는 쪽(호스트가 확인하는 AI 접촉) 판정 권한. 오프라인이면 항상, 온라인이면 서버만.
+    /// 내가 시작하는 동작의 경로는 <see cref="Authority"/>가 정한다.
+    /// </summary>
     private bool HasHitAuthority => !IsNetworked || netAgent.IsServer;
 
     private DirectP2pCombatSync DirectP2p => GetComponent<DirectP2pCombatSync>();
+
+    private ICombatAuthority injectedAuthority;
+    private OfflineCombatAuthority offlineAuthority;
+
+    /// <summary>동작 판정 경로와 연출 책임. 주입이 없으면 오프라인 처리.</summary>
+    private ICombatAuthority Authority => injectedAuthority ?? (offlineAuthority ??= new OfflineCombatAuthority(this));
+
+    /// <summary>온라인 권한을 주입한다. null이면 오프라인 처리로 되돌린다.</summary>
+    public void SetAuthority(ICombatAuthority authority) => injectedAuthority = authority;
+
+    public float TackleActiveTime => Config.Tackle.activeTime;
 
     private readonly CombatActionCooldownTracker actionCooldowns = new CombatActionCooldownTracker();
     private readonly CombatActionCooldownTracker confirmedAiContactCooldowns = new CombatActionCooldownTracker();
@@ -155,21 +170,17 @@ public class CombatController : MonoBehaviour
             return false;
 
         Vector3 lockedDirection = ResolveCombatDirection(actionDirection);
-        if (IsDirectP2pActive)
-        {
-            if (!TryFindP2pInteractionTarget(P2pCombatActionKind.PowerStun, lockedDirection, out _))
-                return false;
+        // 호스트 요청에도 보정된 방향을 보낸다(기존 동작 유지).
+        CombatSubmitResult result = Authority.Submit(CombatActionKind.PowerStun, lockedDirection, lockedDirection);
+        if (result != CombatSubmitResult.ResolveHere)
+            return result == CombatSubmitResult.HandledElsewhere;
 
-            return TryBeginDirectP2pAction(P2pCombatActionKind.PowerStun, lockedDirection);
-        }
+        return TryApplyPowerStunHere(lockedDirection);
+    }
 
-        if (ForwardsToServer)
-        {
-            netAgent.RequestCombatActionRpc(CombatActionKind.PowerStun, lockedDirection);
-            return true;
-        }
-
-        if (!HasHitAuthority || !TryFindPowerStunTarget(lockedDirection, out CharacterState target))
+    private bool TryApplyPowerStunHere(Vector3 lockedDirection)
+    {
+        if (!TryFindPowerStunTarget(lockedDirection, out CharacterState target))
             return false;
 
         if (target.IsInvulnerable)
@@ -198,24 +209,7 @@ public class CombatController : MonoBehaviour
         }
 
         Vector3 lockedDirection = ResolveCombatDirection(actionDirection);
-        if (TryBeginDirectP2pAction(P2pCombatActionKind.Punch, lockedDirection))
-            return;
-
-        // 동작한 본인은 곧바로, 나머지는 아래 브로드캐스트로 한 번씩만 재생한다.
-        if (PlaysPresentationLocally)
-            PlayActionPresentationLocal(CombatActionKind.Punch);
-
-        if (ForwardsToServer)
-        {
-            // 판정은 서버가 한다. 모션은 위에서 이미 내 화면에 나갔다.
-            netAgent.RequestCombatActionRpc(CombatActionKind.Punch, actionDirection);
-            return;
-        }
-
-        if (IsNetworked)
-            netAgent.BroadcastCombatAnimation(CombatActionKind.Punch);
-
-        if (!HasHitAuthority)
+        if (Authority.Submit(CombatActionKind.Punch, lockedDirection, actionDirection) != CombatSubmitResult.ResolveHere)
             return;
 
         Vector3 center = transform.position + lockedDirection * punch.range;
@@ -255,23 +249,7 @@ public class CombatController : MonoBehaviour
 
         Vector3 lockedDirection = ResolveCombatDirection(actionDirection);
 
-        if (TryBeginDirectP2pAction(P2pCombatActionKind.CrossPunch, lockedDirection))
-            return;
-
-        // 기본 펀치와 같은 규칙: 본인은 바로 재생, 판정은 서버.
-        if (PlaysPresentationLocally)
-            PlayActionPresentationLocal(CombatActionKind.CrossPunch);
-
-        if (ForwardsToServer)
-        {
-            netAgent.RequestCombatActionRpc(CombatActionKind.CrossPunch, actionDirection);
-            return;
-        }
-
-        if (IsNetworked)
-            netAgent.BroadcastCombatAnimation(CombatActionKind.CrossPunch);
-
-        if (!HasHitAuthority)
+        if (Authority.Submit(CombatActionKind.CrossPunch, lockedDirection, actionDirection) != CombatSubmitResult.ResolveHere)
             return;
 
         Vector3 center = transform.position + lockedDirection * crossPunch.range;
@@ -350,29 +328,10 @@ public class CombatController : MonoBehaviour
         // 대시는 이동이라 소유자만 실제로 움직인다(비소유 인스턴스는 모터가 꺼져 있어 무시된다).
         motor.Dash(lockedDirection * Config.TackleVelocity, tackle.activeTime);
 
-        if (TryBeginDirectP2pAction(P2pCombatActionKind.SlideTackle, lockedDirection))
-            return;
-
-        if (PlaysPresentationLocally)
-            PlayActionPresentationLocal(CombatActionKind.SlideTackle);
-
-        if (ForwardsToServer)
-        {
-            // 서버도 같은 슬라이딩 창을 열어야 그 동안의 접촉을 판정할 수 있다.
-            netAgent.RequestCombatActionRpc(CombatActionKind.SlideTackle, actionDirection);
-            return;
-        }
-
-        if (IsNetworked)
-            netAgent.BroadcastCombatAnimation(CombatActionKind.SlideTackle);
+        // 접촉 판정은 FixedUpdate에서 Authority.CanResolveHits가 허용할 때만 한다.
+        // 게스트라면 호스트도 같은 슬라이딩 창을 열도록 요청이 전송된다.
+        Authority.Submit(CombatActionKind.SlideTackle, lockedDirection, actionDirection);
     }
-
-    /// <summary>
-    /// 동작 연출을 이 자리에서 바로 재생할지.
-    /// 온라인에서 남의 선수를 대신 처리하는 중이라면(서버가 원격 선수의 요청을 실행하는 경우)
-    /// 여기서 재생하지 않고 브로드캐스트에 맡겨야 호스트에서 두 번 나오지 않는다.
-    /// </summary>
-    private bool PlaysPresentationLocally => !IsNetworked || netAgent.IsOwner;
 
     /// <summary>전투 동작 연출(모션/먼지)을 이 클라이언트에서만 재생한다(판정 없음).</summary>
     public void PlayActionPresentationLocal(CombatActionKind kind)
@@ -401,7 +360,7 @@ public class CombatController : MonoBehaviour
     private void FixedUpdate()
     {
         // 슬라이딩 도중의 접촉 판정도 서버만 한다.
-        if (!HasHitAuthority || IsDirectP2pActive)
+        if (!Authority.CanResolveHits)
             return;
 
         if (Time.time >= slideActiveUntil)
@@ -482,18 +441,9 @@ public class CombatController : MonoBehaviour
 
     private bool IsDirectP2pActive => DirectP2p != null && DirectP2p.IsReady;
 
-    private bool TryBeginDirectP2pAction(P2pCombatActionKind actionKind, Vector3 direction)
-    {
-        DirectP2pCombatSync directP2p = DirectP2p;
-        if (directP2p == null || !directP2p.IsReady)
-            return false;
-
-        return directP2p.TryBeginLocalAction(
-            actionKind,
-            direction,
-            GetP2pInteractionDelay(actionKind),
-            GetP2pActionLifetime(actionKind));
-    }
+    // 잡기는 아직 권한 경계 밖이다. 접촉 지연·수명 표는 NetworkCombatAuthority 한 곳을 쓴다.
+    private bool TryBeginDirectP2pAction(P2pCombatActionKind actionKind, Vector3 direction) =>
+        NetworkCombatAuthority.TryBeginDirectPeerAction(DirectP2p, actionKind, direction, TackleActiveTime);
 
     public bool TryFindP2pInteractionTarget(P2pCombatActionKind actionKind, Vector3 direction, out CharacterState target)
     {
@@ -815,16 +765,7 @@ public class CombatController : MonoBehaviour
         dir.Normalize();
 
         Vector3 hitPosition = victim.transform.position + Vector3.up * 1f - dir * 0.3f;
-        if (IsNetworked)
-        {
-            NetworkPlayerAgent victimAgent = victim.GetComponent<NetworkPlayerAgent>();
-            ulong victimObjectId = victimAgent != null && victimAgent.IsSpawned ? victimAgent.NetworkObjectId : 0;
-            netAgent.BroadcastHitPresentation(hitPosition, dir, victimObjectId); // 호스트 자신도 포함해 재생된다
-        }
-        else
-        {
-            PlayHitPresentationLocal(hitPosition, dir, involvesLocalPlayer: true);
-        }
+        Authority.PublishHit(victim, hitPosition, dir);
 
         PlayerBallHandler victimBall = victim.GetComponent<PlayerBallHandler>();
         if (releaseBallOnHit && victimBall != null && victimBall.HasBall)
@@ -833,32 +774,11 @@ public class CombatController : MonoBehaviour
         }
 
         victim.ApplyHit(dir * knockbackForce, stunDuration);
-        if (IsNetworked && !netAgent.IsOwner)
-            netAgent.ServerAwardHitPower(gainSource);
-        else
-            GetComponent<PowerGauge>()?.TryAdd(gainSource);
+        Authority.AwardPower(gainSource);
         return CombatHitResolution.Applied;
     }
 
-    private float GetP2pInteractionDelay(P2pCombatActionKind actionKind)
-    {
-        switch (actionKind)
-        {
-            case P2pCombatActionKind.Punch: return 0.30f;
-            case P2pCombatActionKind.CrossPunch: return 0.60f;
-            case P2pCombatActionKind.SlideTackle:
-            case P2pCombatActionKind.Grab: return 0.10f;
-            case P2pCombatActionKind.PowerStun: return 0f;
-            default: return 0f;
-        }
-    }
-
-    private float GetP2pActionLifetime(P2pCombatActionKind actionKind)
-    {
-        return actionKind == P2pCombatActionKind.SlideTackle
-            ? Mathf.Max(0.5f, Config.Tackle.activeTime + 0.25f)
-            : Mathf.Max(0.8f, GetP2pInteractionDelay(actionKind) + 0.25f);
-    }
+    public void AddPowerLocal(PowerGaugeGainSource source) => GetComponent<PowerGauge>()?.TryAdd(source);
 
     private void GetP2pHitValues(
         P2pCombatActionKind actionKind,

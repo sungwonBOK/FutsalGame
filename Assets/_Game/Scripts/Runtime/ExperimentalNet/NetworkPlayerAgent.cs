@@ -13,15 +13,6 @@ using UnityEngine;
 /// 팀/AI 여부는 서버가 스폰 직후 NetworkVariable에 써서 모든 클라로 복제한다.
 /// 클라는 값이 도착하는 시점이 한 틱 늦을 수 있으므로 OnValueChanged로도 다시 반영한다.
 /// </summary>
-/// <summary>클라이언트가 서버에 요청하는 전투 동작의 종류.</summary>
-public enum CombatActionKind : byte
-{
-    Punch,
-    SlideTackle,
-    CrossPunch,
-    PowerStun,
-}
-
 /// <summary>클라이언트가 서버에 요청하는 공 동작의 종류.</summary>
 public enum BallActionKind : byte
 {
@@ -113,6 +104,10 @@ public class NetworkPlayerAgent : NetworkBehaviour
         controlledByAI.OnValueChanged += HandleControlModeChanged;
         stunned.OnValueChanged += HandleStunChanged;
 
+        // 전투 동작의 판정 경로(호스트 / 게스트→호스트 / 직접 P2P)는 네트워크 권한이 정한다.
+        if (combat != null)
+            combat.SetAuthority(new NetworkCombatAuthority(this, combat));
+
         ApplyIdentity();
         RegisterWithMatch();
     }
@@ -142,6 +137,9 @@ public class NetworkPlayerAgent : NetworkBehaviour
         team.OnValueChanged -= HandleTeamChanged;
         controlledByAI.OnValueChanged -= HandleControlModeChanged;
         stunned.OnValueChanged -= HandleStunChanged;
+
+        if (combat != null)
+            combat.SetAuthority(null);
 
         if (GameManager.Instance != null)
             GameManager.Instance.UnregisterCharacter(transform);
