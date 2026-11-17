@@ -21,7 +21,7 @@
 
 | 질문 | 결정 |
 |---|---|
-| 애니메이터 입력 | `Characters/CharacterActionPose` enum(`Punch`, `CrossPunch`, `Tackle`, `Grab`, `Block`)을 새로 둔다. 메서드는 `PlayActionPose(pose, clipStartOffset, blockDirection)`, `CancelActionPose(bool immediate)`. P2P 타입에서 변환은 `ExperimentalNet`의 `P2pPresentationRouting.ToPose`가 한다(알 수 없는 값은 false를 돌려 재생하지 않는다). |
+| 애니메이터 입력 | `Characters/CharacterActionPose` enum(`Punch`, `CrossPunch`, `Tackle`, `Grab`, `Block`)을 새로 둔다. 메서드는 `PlayActionPose(pose, clipStartOffset, blockDirection)`, `CancelActionPose(bool immediate)`. P2P 타입에서 변환은 `ExperimentalNet`의 `P2pPresentationRouting.TryGetPose`가 한다(알 수 없는 값은 false를 돌려 재생하지 않는다). |
 | 상태 권한 형태 | `Characters/ICharacterStateNetwork` 인터페이스: `HasStunAuthority`, `TryRouteKnockback(impulse)`, `ReportInvulnerability(duration)`. 주입이 없으면 오프라인(권한 있음, 넉백 로컬 적용, 보고 없음). |
 | 주입 | `NetworkPlayerAgent`가 스폰 때 `ExperimentalNet/NetworkCharacterStateLink`를 `CharacterState.SetNetwork`로 넣고 디스폰 때 뺀다. `ICombatAuthority`와 같은 패턴. 이전 코드도 스폰 전·후를 `IsSpawned`로 갈랐으므로 동작은 같다. |
 | 예외 처리 | 네트워크 호출은 로컬 상태(기절·무적)를 먼저 적용한 뒤 부르고, 예외가 나면 로그만 남긴다. 넉백 라우팅이 실패하면 로컬로 밀지 않는다(온라인 비소유자가 밀어도 곧 덮어써지므로). |
