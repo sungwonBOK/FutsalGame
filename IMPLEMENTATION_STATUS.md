@@ -5,24 +5,30 @@
 
 현재 체크아웃 기준의 구현 상태만 기록한다. 세부 설계나 작업 이력은 이 문서에 길게 누적하지 않는다.
 
-## 2026-08-11 Six-player MPS control plane and P2P gameplay mesh
+## 2026-11-15 호스트 공 판정
 
-- MPS/NGO remains the control plane for room membership, teams, match start/end, score, timer, and reconnect approval. MPS sessions now require the direct gameplay mesh instead of disabling it.
-- `IRoomService` keeps the MPS public-room adapter behind a room-control contract, while `IPeerSignalingTransport` keeps the NGO addressed signaling relay behind a setup-only transport contract. Neither boundary exposes gameplay packets, so a Steam Lobby or Steam signaling implementation can replace it without changing P2P gameplay consumers.
-- `P2pPeerConnectionRegistry` owns one WebRTC coordinator for every remote client ID. `P2pLobbySignalRelay` routes addressed offer/answer/ICE fragments through the Host control plane only; movement, combat, ball state/events, and presentation use registry broadcast or target APIs and do not use Host gameplay forwarding.
-- The Host tracks all active participant mesh-ready reports. A Host-alone match may start; otherwise every participant must report a complete gameplay mesh; joining automatically begins setup signaling without a manual P2P-ready acknowledgement. The MPS room limit remains six, preserving the existing 3v3 lobby defaults.
-- A failed direct peer link freezes that remote player at its most recently received pose. If the peer owned the ball, surviving peers clear its ownership locally. Resume requires rebuilt local mesh readiness plus an NGO Host-approved recovery ID; the restored pose is applied with zero linear and angular velocity and no ball possession.
-- Verification: Unity imported the new scripts with no new Console errors. Focused control-plane/mesh/recovery contracts passed `18/18`, and the full EditMode suite passed `168/168`; the only compile warning remains the pre-existing `FindObjectsOfType` obsolete-API warning in `CombatController`. A single Editor Play Mode attempt stalled during Unity's post-test synchronous recompile/domain-reload transition without a gameplay exception, so it was stopped and is not runtime proof. Staged 2/3/6-client mesh, disconnect/reconnect, and score/time/end control-plane Play Mode proof are still required.
-- A Windows development build is available at `Builds/p2p-runtime-validation-6mesh/FutsalGame.exe` (Unity build errors `0`). The build reports that Unity Services needs a linked cloud project; although `cloudProjectId` is populated, `cloudEnabled` is currently `0`, so a live MPS public-room validation requires the project owner to confirm the Editor/Dashboard Services linkage first.
+- 호스트가 사람·AI의 공 획득과 해제, 드리블, 슛·패스 물리, 득점과 킥오프 공 리셋을 처리한다. 기존 NGO `NetworkTransform`이 위치·회전을 보내고, `NetworkBall`이 소유자와 소유 변경 번호를 함께 복제한다.
+- 게스트는 차지 게이지와 킥 모션을 즉시 표시한다. 호스트는 현재 소유 상태에 해당하는 입력만 적용하며, 확정된 슛의 소리·이펙트는 한 번 재생한다.
+- WebRTC 선수 이동과 방어자 기준 사람 간 피격 판정을 사용한다. 호스트는 피격 보고를 확인하고 해당 소유 상태에 대한 공 방출을 적용한다. AI가 대상인 일반 펀치·태클 접촉은 호스트가 확인한다.
+- Unity EditMode 210개와 Windows 개발 빌드가 통과했다. 같은 PC의 별도 Windows 실행 파일에서 사람 1명 + AI 3명의 공 획득·드리블·슛과 사람 1대1의 게스트 슛, 호스트 태클로 인한 게스트의 공 방출, 득점 동기화, 킥오프 공 리셋을 확인했다. 득점 테스트는 공을 골 트리거에 배치해 실행했다.
+- 물리적으로 분리된 두 PC의 온라인 방에서 공 경합과 태클, 차지 슛·패스의 체감 지연을 확인해야 한다.
 
-## 2026-08-12 Standard one-to-six-player MPS P2P flow
+## 2026-08-13 Direct WebRTC P2P replacement
 
-- The separate shared test-room UI and room-service API have been removed. The existing MPS public-room create, refresh, and join controls are the only MPS entry points and retain the six-player session capacity.
-- A single connected MPS host may start without a remote WebRTC peer or a `Game ready` acknowledgement. With two through six connected players, every current participant must still reach the full direct-P2P mesh and toggle `Game ready` before the Host can start. The direct-P2P bypass is scoped to MPS only; legacy Relay join-code and LAN flows keep their existing behavior.
-- Every remote participant uses one `RTCPeerConnection` containing four DataChannels: unordered/unreliable snapshot and ball state, ordered/reliable combat and ball events. The four channels share the peer connection's ICE negotiation and selected transport path; they do not need four public IP addresses, ports, or UDP hole-punch operations.
-- ICE or peer-connection `Closed` and every active DataChannel close now move the coordinator to `Failed`, allowing the existing reconnect path to run instead of leaving setup at `Negotiating`. The configuration remains STUN-only; static/EditMode evidence cannot prove traversal through every NAT, so Host+Guest runtime validation on the target networks remains required.
-- Manual Editor validation is still required and is not claimed here: (1) MPS host-alone start, (2) two Editors complete candidate/ICE/four-channel/Game-ready/start, and (3) a six-player room refuses a seventh join while preserving the two-through-six start gate.
-- Verification: Unity compiled with zero Console errors; focused MPS/signaling/mesh/failure tests passed `24/24`, and the full EditMode suite passed `185/185`. These are static and EditMode checks, not proof of cross-network NAT traversal.
+- The legacy `ExperimentalNet/P2P` coordinator, registry, four-channel gameplay path, reconnect/recovery path, and setup signaling have been removed. MPS/NGO provides room state, addressed signaling relay, and host-owned ball and match state.
+- `Signaling`, `DirectP2p`, and `GameplayTransport` now provide room-scoped bounded signaling, one ordered/reliable `gameplay-v1` WebRTC channel per peer pair, a one-to-six full mesh, and typed direct gameplay packets. STUN remains `stun:stun.l.google.com:19302`; no TURN configuration or Relay gameplay fallback exists.
+- `DirectP2pMovementSync` and `DirectP2pCombatSync` use `IGameplayTransport` for movement and human combat. `P2pPresentationDispatcher` handles combat presentation.
+- The MPS session ID scopes the mesh. One MPS participant may start without a remote link; two through six require every participant in the complete mesh-ready and `Game ready` lists. Host rejects readiness reports from a different session or unknown peer.
+- Verification: Unity Console C# errors `0`; focused direct-P2P EditMode fixtures passed `43/43`; the full Unity EditMode suite passed `200/200` (Test Runner result). `git diff --check` passed. These checks do not prove Play Mode, Host+Guest, MPS room, WebRTC Offer/Answer/ICE, `gameplay-v1` open, two/three/six-player gameplay, or internet traversal.
+- Remaining manual gates: wired LAN Editor-to-Editor 1:1 negotiation and `gameplay-v1` open; Editor-to-Windows 1:1; two-player MPS `Game ready`/start; three then six-player mesh with movement/combat/ball; separate-internet validation only after separately authorized TURN setup.
+
+## 2026-11-14 경기 전 메뉴와 통합 온라인 방
+
+- `온라인 플레이`의 공개 방 검색, 공개·비공개 방 생성, 코드 참가가 Unity MPS 세션 한 경로를 사용한다. 방에는 팀·AI 슬롯과 준비 상태가 표시되고, 호스트는 연결된 참가자와 준비 조건을 확인한 뒤 방을 잠그고 경기를 시작한다. 개발용 직접 IP 접속은 `LAN TEST`에서 사용할 수 있다.
+- MPS와 NGO는 WSS를 통해 방과 연결 협상 메시지를 전달한다. WebRTC ICE는 LAN 후보와 STUN 후보를 시도하고 TURN 설정이 있으면 중계 후보를 함께 사용한다. 개발용 LAN 테스트는 로컬 후보를 사용한다.
+- TURN 테스트는 실행 환경의 `FUTSAL_TURN_URLS`, `FUTSAL_TURN_USERNAME`, `FUTSAL_TURN_CREDENTIAL`을 사용한다. TLS 우회를 검증하려면 공인 인증서와 접근 가능한 TURN TCP/TLS 리스너가 필요하다. `FUTSAL_TURN_FORCE_RELAY=1`로 직접 후보를 제외한 중계 경로를 시험할 수 있다. 배포 환경에서는 실행 파일에 공용 장기 비밀을 포함하지 않고 단기 자격 증명을 제공해야 한다.
+- Unity 6000.5.3f1의 EditMode 218개와 Windows 개발 빌드가 통과했다. 같은 PC의 별도 Windows 프로세스에서 공개 목록과 비공개 코드 참가, 재입장, 정원 초과, 팀 선택과 준비, 양쪽 킥오프, 경기 후 홈 복귀를 확인했다. `selected_ice`에서 직접 UDP와 강제로 사용한 로컬 coturn 중계 UDP를 확인했다. 닿지 않는 TURN을 강제로 지정하면 방에는 들어오지만 경기를 시작할 수 없다.
+- 같은 Wi-Fi에서 기기 간 통신이 차단된 상태, 다른 인터넷 회선 및 UDP가 차단된 환경은 실제 장비에서 `selected_ice`와 킥오프를 확인해야 한다. 방 접속이 성공해도 경기 연결이 실패할 수 있으며, 이 경우 시작을 제한하고 재입장 안내를 표시한다.
 
 ## 2026-08-11 P2P room auto-connect and game-ready gate
 
@@ -33,7 +39,7 @@
 ## 2026-08-11 R power primary effects with direct P2P
 
 - Armed R + LMB now performs a powered primary action. With real ball ownership it releases the normal minimum pass force plus the same upward force, so the Rigidbody follows a visible lob trajectory. Without the ball it selects the closest forward target in the normal basic-punch range and applies a zero-knockback 0.7-second stun; an unavailable or invulnerable target leaves the armed gauge intact.
-- Direct P2P reuses the existing ball authority event/state flow with `LobPass`, including the released Rigidbody vertical velocity, and the existing defender-resolved combat request/result flow with `PowerStun`. `PowerStun` has no new animation or hit presentation; the target's existing stunned input and movement gates apply for the duration.
+- `LobPass` now uses the host ball action flow and the existing upward Rigidbody impulse. `PowerStun` uses the defender-resolved combat request/result flow and the target's stunned input and movement gates.
 - `NetPlayer` now uses the existing `PowerGauge` with `DefaultPowerGaugeConfig`; `PlayerInput` therefore creates the existing `PowerActivationController` for the locally owned network player. No second gauge, transport, animation, VFX, or Input System asset change was added.
 - Verified through Unity MCP: focused contracts/effects and the full EditMode suite `158/158` passed. Manual gate remains: two clients with the direct P2P channel ready must verify R+LMB lob velocity/trajectory and remote 0.7-second input suppression, including no-target, dodge/invulnerability, and re-arming cases.
 
@@ -77,18 +83,6 @@
 - A no-ball primary punch or F tackle starts a `0.40`-second transition window. Further no-ball combat input remains available and refreshes that timer. Only actual ownership gained during the window blocks LMB/RMB and Alt mouse ball actions until the window ends, preventing combat spam from becoming an immediate pass or shot. F remains a no-op while possession context is active.
 - Q spends the same 30 stamina as dodge and opens a `1.50`-second defense window regardless of ball possession. An actual punch, cross punch, tackle, or grab attempt inside the window is blocked and selects Right, Back, or Left Block from the attacker's clockwise angle around the defender. A blocked tackle resolves that target's full slide contact across later physics ticks; an evaded tackle remains eligible for a later overlap check. `DefenseController.TryBlockTackle` currently falls back to the directional block animation and is the extension point for a dedicated tackle-block animation and response. The current implementation is defense-only; the planned no-ball counterattack is not implemented yet.
 - Automated coverage is limited to the pure possession-context timer/suppression rules. Manual Play Mode follow-up remains required for sprint-touch recovery, held/released mouse behavior across recovery, combat rapid-input recovery, and F's possession no-op behavior.
-
-## 2026-07-31 Direct P2P setup foundation
-
-- Added the pre-release `com.unity.webrtc` package and the `Unity.WebRTC` runtime assembly reference.
-- `ExperimentalNet/P2P/` now separates setup-message validation/fragmentation, NGO lobby signaling, and WebRTC peer/DataChannel lifecycle.
-- Existing NGO/Unity Relay remains the room and setup-message path only. SDP and ICE are split into 900-byte named-message fragments before relay.
-- The lobby dynamically prepares one STUN-only direct peer connection for a two-player room and displays connection or failure status. No TURN server and no automatic Relay gameplay fallback were added.
-- Direct P2P diagnostics log only role, signal kind/length, candidate counts, and ICE/DataChannel state transitions. SDP, candidate contents, and IP addresses are not logged.
-- A participant can now select an available BLUE or RED slot themselves. The server accepts only the requesting client's ID, moves that client atomically from any prior team slot, and leaves the current assignment untouched when the requested team is full.
-- `P2pMovementReplicator` now dynamically attaches to each network player. Once the direct channel is ready, local human players send 20 Hz position/yaw snapshots; the one remote human player rejects stale sequences and interpolates its visible movement. Its `ClientNetworkTransform` is disabled during that P2P path so NGO does not compete for the transform.
-- Ball, combat, match state, AI, and action/result traffic still use their existing NGO paths. A two-player room cannot start the match unless the direct P2P channel is ready, so P2P failure does not silently fall back to Relay movement.
-- Verified in Unity EditMode: full suite 102/102 passed. Manual evidence (2026-08-01): direct P2P succeeded when the laptop used a mobile-data hotspot instead of the nested home Wi-Fi router. The earlier wired-PC/home-Wi-Fi failure is therefore consistent with that local double-NAT or NAT-hairpin path, not proof that the signaling path is broken. This does not validate general NAT traversal: TURN and an automatic Relay gameplay fallback are still absent, and broader two-client/Play Mode coverage remains a manual gate.
 
 ## 2026-07-24 Update
 

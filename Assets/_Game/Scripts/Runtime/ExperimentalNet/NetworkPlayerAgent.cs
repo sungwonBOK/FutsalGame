@@ -82,12 +82,12 @@ public class NetworkPlayerAgent : NetworkBehaviour
         ballHandler = GetComponent<PlayerBallHandler>();
         combat = GetComponent<CombatController>();
         characterState = GetComponent<CharacterState>();
-        if (GetComponent<P2pMovementReplicator>() == null)
-            gameObject.AddComponent<P2pMovementReplicator>();
+        if (GetComponent<DirectP2pMovementSync>() == null)
+            gameObject.AddComponent<DirectP2pMovementSync>();
         if (GetComponent<P2pPresentationDispatcher>() == null)
             gameObject.AddComponent<P2pPresentationDispatcher>();
-        if (GetComponent<P2pCombatReplicator>() == null)
-            gameObject.AddComponent<P2pCombatReplicator>();
+        if (GetComponent<DirectP2pCombatSync>() == null)
+            gameObject.AddComponent<DirectP2pCombatSync>();
 
         // 정체가 정해지기 전에 잘못 움직이지 않도록 둘 다 꺼두고 시작한다.
         if (playerInput != null) playerInput.enabled = false;
@@ -136,6 +136,9 @@ public class NetworkPlayerAgent : NetworkBehaviour
 
     public override void OnNetworkDespawn()
     {
+        if (IsServer && ballHandler != null && ballHandler.HasBall)
+            ballHandler.ForceRelease(Vector3.zero);
+
         team.OnValueChanged -= HandleTeamChanged;
         controlledByAI.OnValueChanged -= HandleControlModeChanged;
         stunned.OnValueChanged -= HandleStunChanged;
@@ -243,35 +246,79 @@ public class NetworkPlayerAgent : NetworkBehaviour
     /// 내가 조종하는 선수의 공 동작을 서버에 요청한다.
     /// 공을 실제로 움직이는 것은 서버뿐이므로, 클라이언트는 "무엇을 하려는지"만 보낸다.
     /// </summary>
-    [Rpc(SendTo.Server)]
-    public void RequestBallActionRpc(BallActionKind kind, Vector3 direction)
+    [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Owner)]
+    public void RequestBallActionRpc(BallActionKind kind, Vector3 direction, uint possessionRevision)
     {
-        if (ballHandler != null)
-            ballHandler.ExecuteRequestedAction(kind, direction);
+        if (IsServer && IsSpawned && !IsAIControlled && IsFinite(direction))
+            ballHandler?.ExecuteRequestedAction(kind, direction, possessionRevision);
     }
 
-    /// <summary>슛한 본인 말고 나머지에게 슛 연출을 재생시킨다(본인은 이미 재생했다).</summary>
-    public void BroadcastShotPresentation(Vector3 direction)
+    public void ReportConfirmedHit(ulong attackerClientId, P2pCombatActionKind kind, Vector3 attackerOrigin, uint possessionRevision)
     {
-        if (!IsServer || !IsSpawned) return;
-
-        ShotPresentationRpc(direction);
+        if (IsSpawned && IsLocalHumanPlayer)
+            ReportConfirmedHitRpc(attackerClientId, kind, attackerOrigin, possessionRevision);
     }
 
-    [Rpc(SendTo.NotOwner)]
-    private void ShotPresentationRpc(Vector3 direction)
+    [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Owner)]
+    private void ReportConfirmedHitRpc(ulong attackerClientId, P2pCombatActionKind kind, Vector3 attackerOrigin, uint possessionRevision)
     {
-        if (ballHandler != null)
-            ballHandler.PlayShotPresentationLocal(direction);
+        if (!IsServer || !IsSpawned || !GameManager.PlayActive || IsAIControlled || attackerClientId == OwnerClientId || !IsFinite(attackerOrigin)
+            || !NetworkManager.ConnectedClients.TryGetValue(attackerClientId, out NetworkClient attacker)
+            || attacker.PlayerObject == null || !attacker.PlayerObject.TryGetComponent(out CombatController attackerCombat)
+            || !attackerCombat.IsPlausibleContact(kind, attackerOrigin, transform.position))
+        {
+            return;
+        }
+
+        if (!IsOwner)
+            combat?.MirrorConfirmedHitStun(kind);
+        if (possessionRevision != 0)
+            combat?.ApplyConfirmedBallHit(kind, attackerOrigin, possessionRevision);
     }
+
+    public void BroadcastKickPresentation(Vector3 direction, bool shot)
+    {
+        if (IsServer && IsSpawned)
+            KickPresentationRpc(direction, shot);
+    }
+
+    [Rpc(SendTo.Everyone, InvokePermission = RpcInvokePermission.Server)]
+    private void KickPresentationRpc(Vector3 direction, bool shot) =>
+        ballHandler?.PlayCommittedKickLocal(direction, shot, playAnimation: IsServer || !IsOwner);
+
+    private static bool IsFinite(Vector3 value) =>
+        float.IsFinite(value.x) && float.IsFinite(value.y) && float.IsFinite(value.z);
 
     // ---------------- 전투 요청/결과 ----------------
 
+    [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Owner)]
+    public void RequestAiContactRpc(ulong targetId, P2pCombatActionKind kind, Vector3 direction)
+    {
+        if (!IsServer || !IsSpawned || IsAIControlled || !IsFinite(direction)
+            || kind < P2pCombatActionKind.Punch || kind > P2pCombatActionKind.CrossPunch
+            || !NetworkManager.SpawnManager.SpawnedObjects.TryGetValue(targetId, out NetworkObject target)
+            || !target.TryGetComponent(out NetworkPlayerAgent targetAgent) || !targetAgent.IsAIControlled)
+        {
+            return;
+        }
+
+        combat?.ResolveAiContact(targetAgent.characterState, kind, direction);
+    }
+
+    public void ServerAwardHitPower(PowerGaugeGainSource source)
+    {
+        if (IsServer && IsSpawned)
+            AwardHitPowerRpc(source);
+    }
+
+    [Rpc(SendTo.Owner, InvokePermission = RpcInvokePermission.Server)]
+    private void AwardHitPowerRpc(PowerGaugeGainSource source) => GetComponent<PowerGauge>()?.TryAdd(source);
+
     /// <summary>내가 조종하는 선수의 전투 동작을 서버에 요청한다. 맞았는지는 서버가 판정한다.</summary>
-    [Rpc(SendTo.Server)]
+    [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Owner)]
     public void RequestCombatActionRpc(CombatActionKind kind, Vector3 direction)
     {
-        if (combat == null) return;
+        if (!IsServer || !IsSpawned || IsAIControlled || !GameManager.PlayActive || combat == null || !IsFinite(direction)) return;
 
         switch (kind)
         {
@@ -367,6 +414,7 @@ public class NetworkPlayerAgent : NetworkBehaviour
     [Rpc(SendTo.Owner)]
     private void TeleportRpc(Vector3 position, Quaternion rotation)
     {
+        ballHandler?.ResetBallInput();
         Rigidbody body = GetComponent<Rigidbody>();
         if (body != null && !body.isKinematic)
         {

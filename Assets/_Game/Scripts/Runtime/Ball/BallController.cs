@@ -20,6 +20,7 @@ public class BallController : MonoBehaviour
     private BallConfig runtimeConfig;
 
     public PlayerBallHandler CurrentOwner { get; private set; }
+    public uint PossessionRevision { get; private set; }
     public Rigidbody Body => body;
     public float OwnerMaxDistance => Config.Possession.ownerMaxDistance;
 
@@ -73,30 +74,14 @@ public class BallController : MonoBehaviour
 
     public bool TryAcquire(PlayerBallHandler owner)
     {
-        bool p2pAcquireResult;
-        if (BallAuthorityController.TryHandleAcquire(this, owner, out p2pAcquireResult))
-            return p2pAcquireResult;
-
-        return TryAcquireWithLocalAuthority(owner);
-    }
-
-    /// <summary>Used only by the current BallAuthority after it has validated a P2P acquire request.</summary>
-    public bool TryAcquireFromP2pAuthority(PlayerBallHandler owner)
-    {
-        if (BallAuthorityController.Current == null || !BallAuthorityController.Current.IsLocalAuthority)
-            return false;
-
-        return TryAcquireWithLocalAuthority(owner);
-    }
-
-    private bool TryAcquireWithLocalAuthority(PlayerBallHandler owner)
-    {
         if (!NetworkBall.LocalHasAuthority)
             return false;
         if (owner == null)
             return false;
         if (CurrentOwner != null && CurrentOwner != owner)
             return false;
+        if (CurrentOwner == owner)
+            return true;
 
         SetOwner(owner);
         SetPossessionPhysics();
@@ -110,9 +95,12 @@ public class BallController : MonoBehaviour
     /// 콜라이더도 함께 맞춘다. 소유 중에는 공이 선수 발밑에 붙어 있어서,
     /// 클라이언트에만 콜라이더가 살아 있으면 그 선수를 밀어 떨리게 만든다.
     /// </summary>
-    public void MirrorOwner(PlayerBallHandler owner)
+    public void MirrorOwner(PlayerBallHandler owner, uint revision)
     {
+        if (CurrentOwner != null && (CurrentOwner != owner || PossessionRevision != revision))
+            CurrentOwner.CancelLocalBallCharge();
         CurrentOwner = owner;
+        PossessionRevision = revision;
 
         if (ballCollider != null)
             ballCollider.enabled = owner == null;
@@ -121,10 +109,13 @@ public class BallController : MonoBehaviour
     /// <summary>소유자를 바꾸고, 온라인이면 모든 클라에 알린다.</summary>
     private void SetOwner(PlayerBallHandler owner)
     {
+        CurrentOwner?.CancelLocalBallCharge();
         CurrentOwner = owner;
+        if (++PossessionRevision == 0)
+            PossessionRevision = 1;
 
         if (NetworkBall.Instance != null)
-            NetworkBall.Instance.ServerPublishOwner(owner);
+            NetworkBall.Instance.ServerPublishOwner(this);
     }
 
     public bool HasOwner(PlayerBallHandler owner)
@@ -152,46 +143,6 @@ public class BallController : MonoBehaviour
 
         SetOwner(null);
         RestoreFreeBallPhysics(Vector3.zero);
-    }
-
-    /// <summary>Reverts a just-applied P2P acquisition if its reliable authority transfer cannot be sent.</summary>
-    public void ClearOwnerFromP2pAuthority()
-    {
-        if (BallAuthorityController.Current == null || !BallAuthorityController.Current.IsLocalAuthority)
-            return;
-        if (CurrentOwner == null)
-            return;
-
-        SetOwner(null);
-        RestoreFreeBallPhysics(Vector3.zero);
-    }
-
-    /// <summary>
-    /// Applies a direct-P2P authority anchor or latest state without writing NGO NetworkVariables.
-    /// Non-authorities keep the rigidbody kinematic so only the BallAuthority resolves physics.
-    /// </summary>
-    public void ApplyP2pState(
-        PlayerBallHandler owner,
-        Vector3 position,
-        Quaternion rotation,
-        Vector3 velocity,
-        Vector3 angularVelocity,
-        bool localAuthority)
-    {
-        CurrentOwner = owner;
-        transform.SetPositionAndRotation(position, rotation);
-
-        if (ballCollider != null)
-            ballCollider.enabled = owner == null;
-
-        if (body == null)
-            return;
-
-        body.position = position;
-        body.rotation = rotation;
-        body.isKinematic = !localAuthority || owner != null;
-        body.linearVelocity = owner == null && localAuthority ? velocity : Vector3.zero;
-        body.angularVelocity = owner == null && localAuthority ? angularVelocity : Vector3.zero;
     }
 
     public static void ClearActiveOwner()

@@ -7,9 +7,7 @@ public enum P2pPresentationAction : byte
     CrossPunch = 2,
     Tackle = 3,
     Grab = 4,
-    Block = 5,
-    Pass = 6,
-    Shot = 7
+    Block = 5
 }
 
 public enum P2pPresentationCancelStyle : byte
@@ -58,8 +56,6 @@ public static class P2pPresentationProfiles
             case P2pPresentationAction.Grab:
                 return new P2pPresentationProfile(0f, canFake: true, P2pPresentationCancelStyle.BlendOut);
             case P2pPresentationAction.Block:
-            case P2pPresentationAction.Pass:
-            case P2pPresentationAction.Shot:
                 return new P2pPresentationProfile(0f, canFake: false, P2pPresentationCancelStyle.Immediate);
             default:
                 return default;
@@ -79,18 +75,10 @@ public static class P2pPresentationRouting
             default: return P2pPresentationAction.Grab;
         }
     }
-
-    public static P2pPresentationAction FromBall(P2pBallActionKind action)
-    {
-        return action == P2pBallActionKind.Pass || action == P2pBallActionKind.LobPass
-            ? P2pPresentationAction.Pass
-            : P2pPresentationAction.Shot;
-    }
 }
 
 /// <summary>
-/// Keeps local cross-peer presentation idempotent. Gameplay state and P2P authority remain with
-/// their existing combat and ball receivers.
+/// Keeps local cross-peer combat presentation idempotent.
 /// </summary>
 public sealed class P2pPresentationDispatcher : MonoBehaviour
 {
@@ -98,12 +86,10 @@ public sealed class P2pPresentationDispatcher : MonoBehaviour
     private readonly HashSet<uint> resolved = new HashSet<uint>();
     private readonly HashSet<uint> cancelled = new HashSet<uint>();
     private CombatController combat;
-    private PlayerBallHandler ballHandler;
 
     private void Awake()
     {
         combat = GetComponent<CombatController>();
-        ballHandler = GetComponent<PlayerBallHandler>();
     }
 
     public bool TryPresent(P2pPresentationRequest request)
@@ -147,10 +133,6 @@ public sealed class P2pPresentationDispatcher : MonoBehaviour
             case P2pPresentationAction.Grab:
             case P2pPresentationAction.Block:
                 combat?.PlayP2pPresentation(request.Action, profile, request.AttackerOrigin);
-                break;
-            case P2pPresentationAction.Pass:
-            case P2pPresentationAction.Shot:
-                ballHandler?.PlayP2pPresentation(request.Action, profile);
                 break;
         }
     }

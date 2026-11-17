@@ -76,6 +76,44 @@ public class MatchResetTests
             Does.Contain("GetBindingDisplayString"));
     }
 
+    [TestCase(32f, 1f, 0f, false)]
+    [TestCase(0f, 1f, 17f, false)]
+    [TestCase(32f, -4f, 0f, true)]
+    [TestCase(0f, 26f, 17f, true)]
+    public void FreeBallDuringPlay_ResetsOnlyOutsideHeightLimits(float x, float y, float z, bool shouldReset)
+    {
+        GameObject managerObject = new GameObject("Game Manager");
+        GameObject ballObject = new GameObject("Test Ball");
+
+        try
+        {
+            GameManager manager = managerObject.AddComponent<GameManager>();
+            Rigidbody ball = ballObject.AddComponent<Rigidbody>();
+            typeof(GameManager)
+                .GetField("ball", BindingFlags.Instance | BindingFlags.NonPublic)
+                .SetValue(manager, ball);
+            typeof(GameManager)
+                .GetField("autoStartMatch", BindingFlags.Instance | BindingFlags.NonPublic)
+                .SetValue(manager, false);
+            typeof(GameManager)
+                .GetField("matchHasBegun", BindingFlags.Instance | BindingFlags.NonPublic)
+                .SetValue(manager, true);
+            InvokePrivate(manager, "Start");
+            manager.ApplyReplicatedState(GameManager.MatchState.Playing, 0, 0, 180f, false, "");
+
+            Vector3 position = new Vector3(x, y, z);
+            ball.position = position;
+            InvokePrivate(manager, "Update");
+
+            Assert.That(ball.position, Is.EqualTo(shouldReset ? Vector3.zero : position));
+        }
+        finally
+        {
+            Object.DestroyImmediate(ballObject);
+            Object.DestroyImmediate(managerObject);
+        }
+    }
+
     [Test]
     public void ResetCharacter_RestoresMobilityState()
     {

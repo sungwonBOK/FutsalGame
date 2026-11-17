@@ -4,15 +4,6 @@ using UnityEngine;
 public sealed class P2pPresentationDispatcherTests
 {
     [Test]
-    public void LobPass_UsesTheExistingPassPresentation()
-    {
-        P2pBallActionKind lobPass = (P2pBallActionKind)System.Enum.Parse(
-            typeof(P2pBallActionKind), "LobPass");
-
-        Assert.That(P2pPresentationRouting.FromBall(lobPass), Is.EqualTo(P2pPresentationAction.Pass));
-    }
-
-    [Test]
     public void SameActionId_IsPresentedOnlyOnce()
     {
         GameObject actor = new GameObject("P2pPresentationDispatcherTests");
@@ -72,8 +63,6 @@ public sealed class P2pPresentationDispatcherTests
         Assert.That(P2pPresentationRouting.FromCombat(P2pCombatActionKind.CrossPunch), Is.EqualTo(P2pPresentationAction.CrossPunch));
         Assert.That(P2pPresentationRouting.FromCombat(P2pCombatActionKind.SlideTackle), Is.EqualTo(P2pPresentationAction.Tackle));
         Assert.That(P2pPresentationRouting.FromCombat(P2pCombatActionKind.Grab), Is.EqualTo(P2pPresentationAction.Grab));
-        Assert.That(P2pPresentationRouting.FromBall(P2pBallActionKind.Pass), Is.EqualTo(P2pPresentationAction.Pass));
-        Assert.That(P2pPresentationRouting.FromBall(P2pBallActionKind.Shot), Is.EqualTo(P2pPresentationAction.Shot));
     }
 
     [Test]

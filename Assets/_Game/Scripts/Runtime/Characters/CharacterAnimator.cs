@@ -226,10 +226,6 @@ public class CharacterAnimator : MonoBehaviour
             case P2pPresentationAction.Tackle: PlaySlide(); break;
             case P2pPresentationAction.Grab: PlayGrabStart(); break;
             case P2pPresentationAction.Block: PlayBlock(blockDirection); break;
-            case P2pPresentationAction.Pass:
-            case P2pPresentationAction.Shot:
-                PlayShoot();
-                break;
         }
     }
 
@@ -246,10 +242,6 @@ public class CharacterAnimator : MonoBehaviour
                 stateName = blockDirection == DefenseBlockDirection.Left
                     ? "LeftBlock"
                     : blockDirection == DefenseBlockDirection.Back ? "BackBlock" : "RightBlock";
-                break;
-            case P2pPresentationAction.Pass:
-            case P2pPresentationAction.Shot:
-                stateName = "Shoot";
                 break;
             default:
                 stateHash = 0;
@@ -268,8 +260,6 @@ public class CharacterAnimator : MonoBehaviour
         string clipName = action == P2pPresentationAction.Tackle ? "Slide" : action.ToString();
         if (action == P2pPresentationAction.Block)
             clipName = blockDirection == DefenseBlockDirection.Left ? "LeftBlock" : blockDirection == DefenseBlockDirection.Back ? "BackBlock" : "RightBlock";
-        if (action == P2pPresentationAction.Pass || action == P2pPresentationAction.Shot)
-            clipName = "Shoot";
 
         foreach (AnimationClip clip in animator.runtimeAnimatorController.animationClips)
         {

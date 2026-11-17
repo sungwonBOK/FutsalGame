@@ -49,7 +49,6 @@ public class GameManager : MonoBehaviour
     [SerializeField] private float netCelebrationDelay = 0.7f;
 
     [Header("Ball Safety Net")]
-    [SerializeField] private Vector2 ballBoundsHalfExtents = new Vector2(22f, 13f);
     [SerializeField] private float ballMinHeight = -3f;
     [SerializeField] private float ballMaxHeight = 25f;
 
@@ -93,6 +92,7 @@ public class GameManager : MonoBehaviour
 
     private ThirdPersonActionCamera actionCamera;
     private bool scoringLocked; // 한 골에 대한 중복 처리 방지
+    private bool matchHasBegun;
 
     private void Awake()
     {
@@ -139,7 +139,7 @@ public class GameManager : MonoBehaviour
     private void Update()
     {
         // 경기 진행(시간·일시정지·재시작)은 흐름을 굴리는 쪽에서만 판단한다.
-        if (!NetworkMatchState.LocalHasAuthority)
+        if (!matchHasBegun || !NetworkMatchState.LocalHasAuthority)
             return;
 
         // Pause: 일시정지/재개 토글 (종료 화면에서는 무시).
@@ -151,7 +151,7 @@ public class GameManager : MonoBehaviour
         // 경기 시간은 Playing 중에만 흐른다. (일시정지 시 timeScale=0이라 deltaTime=0이지만 상태로도 이중 차단.)
         if (State == MatchState.Playing && !IsPaused)
         {
-            EnforceBallBounds();
+            EnforceBallHeightLimits();
             TimeRemaining -= Time.deltaTime;
             if (TimeRemaining <= 0f)
             {
@@ -210,6 +210,7 @@ public class GameManager : MonoBehaviour
     /// <summary>0:0, 시간 리셋, 위치 리셋 후 킥오프부터 새 경기 시작. (최초 시작/재시작 공용)</summary>
     private IEnumerator NewMatchRoutine()
     {
+        matchHasBegun = true;
         // 재시작이 일시정지 화면에서 눌릴 수 있으니 확실히 복구.
         IsPaused = false;
         Time.timeScale = 1f;
@@ -326,12 +327,10 @@ public class GameManager : MonoBehaviour
     /// <summary>공을 소유 해제하고 중앙으로 되돌린다(속도 0).</summary>
     private void ResetBall()
     {
-        PlayerBallHandler.ClearPossession();
-
-        // 온라인에서는 공을 서버만 움직인다. 클라가 같이 옮기면 복제 위치와 싸운다.
         if (!NetworkBall.LocalHasAuthority)
             return;
 
+        PlayerBallHandler.ClearPossession();
         if (ball != null)
         {
             if (ballCollider != null) ballCollider.enabled = true;
@@ -340,26 +339,22 @@ public class GameManager : MonoBehaviour
             ball.angularVelocity = Vector3.zero;
             ball.position = ballStart;
             ball.transform.position = ballStart;
+            if (ball.TryGetComponent(out BallController controller))
+                NetworkBall.Instance?.ServerTeleport(controller, ballStart, ball.rotation);
         }
     }
 
-    private void EnforceBallBounds()
+    private void EnforceBallHeightLimits()
     {
-        // 공이 코트를 벗어났는지 판정하고 되돌리는 것도 서버 몫이다.
         if (!NetworkBall.LocalHasAuthority)
             return;
 
         if (ball == null || PlayerBallHandler.CurrentOwner != null)
             return;
 
-        Vector3 position = ball.position;
-        bool outside =
-            Mathf.Abs(position.x) > ballBoundsHalfExtents.x ||
-            Mathf.Abs(position.z) > ballBoundsHalfExtents.y ||
-            position.y < ballMinHeight ||
-            position.y > ballMaxHeight;
-
-        if (outside)
+        // 수평 경계는 코트 벽이 처리하고, 높이 제한을 벗어난 공만 복구한다.
+        float height = ball.position.y;
+        if (height < ballMinHeight || height > ballMaxHeight)
             ResetBall();
     }
 
@@ -447,6 +442,9 @@ public class GameManager : MonoBehaviour
 
         PlayerInput playerInput = t.GetComponent<PlayerInput>();
         if (playerInput != null) playerInput.ClearPreparedActions();
+
+        if (t.TryGetComponent(out PlayerBallHandler ballHandler))
+            ballHandler.ResetBallInput();
 
         CombatController combat = t.GetComponent<CombatController>();
         if (combat != null) combat.ResetCombatState();

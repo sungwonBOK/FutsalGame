@@ -1,3 +1,4 @@
+using System;
 using Unity.Netcode;
 using Unity.Netcode.Components;
 using UnityEngine;
@@ -26,32 +27,34 @@ public class NetworkBall : NetworkBehaviour
     /// 오프라인이면 항상 true, 온라인이면 서버(호스트)만 true.
     /// </summary>
     public static bool LocalHasAuthority =>
-        Instance == null || !Instance.IsSpawned
-            || (Instance.ballAuthority != null && Instance.ballAuthority.IsDirectP2pActive
-                ? Instance.ballAuthority.IsLocalAuthority
-                : Instance.IsServer);
+        Instance == null || !Instance.IsSpawned || Instance.IsServer;
 
-    /// <summary>공을 가진 선수의 NetworkObjectId. 0이면 무소유.</summary>
-    private readonly NetworkVariable<ulong> ownerPlayerObjectId = new NetworkVariable<ulong>(0);
+    private struct PossessionState : INetworkSerializable, IEquatable<PossessionState>
+    {
+        public ulong OwnerId;
+        public uint Revision;
+
+        public void NetworkSerialize<T>(BufferSerializer<T> serializer) where T : IReaderWriter
+        {
+            serializer.SerializeValue(ref OwnerId);
+            serializer.SerializeValue(ref Revision);
+        }
+
+        public bool Equals(PossessionState other) => OwnerId == other.OwnerId && Revision == other.Revision;
+    }
+
+    private readonly NetworkVariable<PossessionState> possession = new NetworkVariable<PossessionState>();
 
     private BallController ball;
-    private BallAuthorityController ballAuthority;
     private NetworkTransform networkTransform;
 
     private void Awake()
     {
         ball = GetComponent<BallController>();
-        ballAuthority = GetComponent<BallAuthorityController>();
-        if (ballAuthority == null)
-            ballAuthority = gameObject.AddComponent<BallAuthorityController>();
         networkTransform = GetComponent<NetworkTransform>();
-        Instance = this;
-    }
-
-    private void Update()
-    {
         if (networkTransform != null)
-            networkTransform.enabled = ballAuthority == null || !ballAuthority.UsesDirectP2pTransport;
+            networkTransform.UseUnreliableDeltas = true;
+        Instance = this;
     }
 
     // NetworkBehaviour의 OnDestroy는 내부 정리를 하므로 반드시 이어서 호출해야 한다.
@@ -63,24 +66,43 @@ public class NetworkBall : NetworkBehaviour
 
     public override void OnNetworkSpawn()
     {
-        ownerPlayerObjectId.OnValueChanged += HandleOwnerChanged;
-
-        // 늦게 접속한 사람도 현재 소유 상태를 곧바로 반영해야 한다.
-        if (!IsServer)
-            ApplyReplicatedOwner(ownerPlayerObjectId.Value);
+        if (IsServer)
+            ServerPublishOwner(ball);
+        else
+        {
+            possession.OnValueChanged += HandlePossessionChanged;
+            ApplyReplicatedPossession(possession.Value);
+        }
     }
 
     public override void OnNetworkDespawn()
     {
-        ownerPlayerObjectId.OnValueChanged -= HandleOwnerChanged;
+        possession.OnValueChanged -= HandlePossessionChanged;
+        ball.MirrorOwner(null, ball.PossessionRevision);
     }
 
-    /// <summary>서버가 공 소유가 바뀔 때마다 호출해 모든 클라에 알린다.</summary>
-    public void ServerPublishOwner(PlayerBallHandler owner)
+    private void LateUpdate()
     {
-        if (!IsServer || !IsSpawned) return;
+        // Ball and player objects can be spawned in different orders during synchronization.
+        if (IsSpawned && !IsServer && possession.Value.OwnerId != 0 && ball.CurrentOwner == null)
+            ApplyReplicatedPossession(possession.Value);
+    }
 
-        ownerPlayerObjectId.Value = ResolveObjectId(owner);
+    public void ServerPublishOwner(BallController source)
+    {
+        if (!IsServer || !IsSpawned || source != ball) return;
+
+        possession.Value = new PossessionState
+        {
+            OwnerId = ResolveObjectId(source.CurrentOwner),
+            Revision = source.PossessionRevision
+        };
+    }
+
+    public void ServerTeleport(BallController source, Vector3 position, Quaternion rotation)
+    {
+        if (IsServer && IsSpawned && source == ball && networkTransform != null)
+            networkTransform.Teleport(position, rotation, transform.localScale);
     }
 
     private static ulong ResolveObjectId(PlayerBallHandler owner)
@@ -91,17 +113,12 @@ public class NetworkBall : NetworkBehaviour
         return netObject != null && netObject.IsSpawned ? netObject.NetworkObjectId : 0;
     }
 
-    private void HandleOwnerChanged(ulong previous, ulong current)
-    {
-        if (IsServer) return; // 서버는 이미 실제 상태를 갖고 있다
+    private void HandlePossessionChanged(PossessionState previous, PossessionState current) =>
+        ApplyReplicatedPossession(current);
 
-        ApplyReplicatedOwner(current);
-    }
-
-    /// <summary>복제받은 소유자를 로컬 공 상태에 반영한다(물리는 건드리지 않는다).</summary>
-    private void ApplyReplicatedOwner(ulong objectId)
+    private void ApplyReplicatedPossession(PossessionState current)
     {
-        ball.MirrorOwner(FindHandler(objectId));
+        ball.MirrorOwner(FindHandler(current.OwnerId), current.Revision);
     }
 
     private static PlayerBallHandler FindHandler(ulong objectId)

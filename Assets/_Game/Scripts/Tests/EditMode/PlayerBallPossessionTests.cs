@@ -4,6 +4,53 @@ using UnityEngine;
 
 public class PlayerBallPossessionTests
 {
+    [Test]
+    public void BallChangesPossessionRevisionOnReleaseAndReacquisition()
+    {
+        uint firstRevision = ball.PossessionRevision;
+        Assert.That(ball.TryAcquire(owner), Is.True);
+        uint acquiredRevision = ball.PossessionRevision;
+        Assert.That(ball.Release(owner, Vector3.zero), Is.True);
+        Assert.That(ball.TryAcquire(owner), Is.True);
+
+        Assert.That(acquiredRevision, Is.Not.EqualTo(firstRevision));
+        Assert.That(ball.PossessionRevision, Is.Not.EqualTo(acquiredRevision));
+    }
+
+    [Test]
+    public void DelayedShotOrTackleCannotReleaseAReacquiredBall()
+    {
+        InvokePrivateMethod(owner, "Awake");
+        GameObject matchObject = new GameObject("Match");
+        try
+        {
+            GameManager match = matchObject.AddComponent<GameManager>();
+            match.ApplyReplicatedState(GameManager.MatchState.Playing, 0, 0, 10f, false, "");
+            CombatController combat = playerObject.AddComponent<CombatController>();
+
+            Assert.That(ball.TryAcquire(owner), Is.True);
+            uint staleRevision = ball.PossessionRevision;
+            Assert.That(ball.Release(owner, Vector3.zero), Is.True);
+            Assert.That(ball.TryAcquire(owner), Is.True);
+
+            owner.ExecuteRequestedAction(BallActionKind.Shoot, Vector3.forward, staleRevision);
+            combat.ApplyConfirmedBallHit(P2pCombatActionKind.SlideTackle, Vector3.back, staleRevision);
+            Assert.That(ball.CurrentOwner, Is.SameAs(owner));
+
+            combat.ApplyConfirmedBallHit(P2pCombatActionKind.SlideTackle, Vector3.back, ball.PossessionRevision);
+            Assert.That(ball.CurrentOwner, Is.Null);
+            Assert.That(ball.Body.isKinematic, Is.False);
+
+            Assert.That(ball.TryAcquire(owner), Is.True);
+            owner.ExecuteRequestedAction(BallActionKind.Shoot, Vector3.forward, ball.PossessionRevision);
+            Assert.That(ball.CurrentOwner, Is.Null);
+        }
+        finally
+        {
+            Object.DestroyImmediate(matchObject);
+        }
+    }
+
     private GameObject ballObject;
     private GameObject playerObject;
     private BallConfig config;

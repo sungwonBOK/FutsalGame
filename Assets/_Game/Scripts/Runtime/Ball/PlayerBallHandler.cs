@@ -44,20 +44,11 @@ public class PlayerBallHandler : MonoBehaviour
     private bool IsNetworked => netAgent != null && netAgent.IsSpawned;
 
     /// <summary>내가 조종하지만 서버는 아닌 경우 — 의도를 서버로 보내야 한다.</summary>
-    private bool ForwardsToServer => P2pBallAuthorityPolicy.ShouldForwardOwnerActionToServer(
-        IsNetworked,
-        netAgent != null && netAgent.IsOwner,
-        netAgent != null && netAgent.IsServer,
-        BallAuthorityController.Current != null && BallAuthorityController.Current.IsDirectP2pActive);
-
-    /// <summary>
-    /// 연출을 이 자리에서 바로 재생할지.
-    /// 서버가 남의 선수 요청을 대신 실행하는 중이라면 여기서 재생하지 않고 브로드캐스트에 맡긴다
-    /// (그래야 호스트 화면에서 두 번 나오지 않는다).
-    /// </summary>
-    private bool PlaysPresentationLocally => !IsNetworked || netAgent.IsOwner;
+    private bool ForwardsToServer => IsNetworked && netAgent.IsLocalHumanPlayer && !netAgent.IsServer;
+    private bool CanInteract => isActiveAndEnabled && GameManager.PlayActive && (state == null || !state.IsStunned);
 
     public bool HasBall => possession != null && possession.HasBall;
+    public uint PossessionRevision => ball != null ? ball.PossessionRevision : 0;
     public bool IsWithinAcquireRange => possession != null && possession.IsWithinAcquireRange;
     public bool IsCharging => interaction != null && interaction.IsCharging;
     public float ChargeAmount01 => interaction != null ? interaction.ChargeAmount01(Time.time) : 0f;
@@ -108,7 +99,14 @@ public class PlayerBallHandler : MonoBehaviour
 
         RefreshRemoteSprintDirection();
 
-        bool canInteract = GameManager.PlayActive && (state == null || !state.IsStunned);
+        bool canInteract = CanInteract;
+        if (!NetworkBall.LocalHasAuthority)
+        {
+            if (!canInteract || !HasBall)
+                interaction.CancelAll();
+            return;
+        }
+
         Vector3 sprintTouchImpulse;
         interaction.TryTick(Time.time, canInteract, transform.forward, out sprintTouchImpulse);
 
@@ -137,8 +135,8 @@ public class PlayerBallHandler : MonoBehaviour
                 return;
 
             // 슛 모션은 서버 응답을 기다리지 않고 바로 보여준다.
-            PlayShotPresentationLocal(CaptureShotDirection(actionDirection, transform.forward));
-            netAgent.RequestBallActionRpc(BallActionKind.Shoot, actionDirection);
+            SendBallAction(BallActionKind.Shoot, actionDirection);
+            PlayKickAnimation();
             return;
         }
 
@@ -166,21 +164,19 @@ public class PlayerBallHandler : MonoBehaviour
 
     public void StartCharge(BallChargeAction action)
     {
-        // 차지는 게이지가 바로 반응해야 하므로 로컬에서도 같이 시작하고, 서버에도 알린다.
-        if (ForwardsToServer)
-            netAgent.RequestBallActionRpc(ToChargeStartKind(action), transform.forward);
-
-        interaction?.TryStartCharge(Time.time, action);
+        if (interaction != null && interaction.TryStartCharge(Time.time, action) && ForwardsToServer)
+            SendBallAction(ToChargeStartKind(action), transform.forward);
     }
 
     public void ReleaseCharge(BallChargeAction action, Vector3 releaseDirection)
     {
         if (ForwardsToServer)
         {
-            if (HasBall && action == BallChargeAction.Shot)
-                PlayShotPresentationLocal(CaptureShotDirection(releaseDirection, transform.forward));
-
-            netAgent.RequestBallActionRpc(ToChargeReleaseKind(action), releaseDirection);
+            if (HasBall && IsCharging)
+            {
+                SendBallAction(ToChargeReleaseKind(action), releaseDirection);
+                PlayKickAnimation();
+            }
             interaction?.CancelCharge(); // 로컬 게이지도 같이 내린다
             return;
         }
@@ -188,23 +184,17 @@ public class PlayerBallHandler : MonoBehaviour
         Vector3 impulse;
         if (interaction != null && interaction.TryReleaseCharge(Time.time, action, releaseDirection, transform.forward, out impulse))
         {
-            if (action == BallChargeAction.Shot)
-            {
-                PlayShotPresentation(CaptureShotDirection(impulse, transform.forward));
+            bool shot = action == BallChargeAction.Shot;
+            if (shot)
                 ApplyShotReleaseModifiers(impulse);
-                PublishDirectP2pBallAction(P2pBallActionKind.Shot);
-            }
-            else if (action == BallChargeAction.Pass)
-            {
-                PublishDirectP2pBallAction(P2pBallActionKind.Pass);
-            }
+            PresentCommittedKick(CaptureShotDirection(impulse, transform.forward), shot);
         }
     }
 
     public void CancelCharge()
     {
-        if (ForwardsToServer)
-            netAgent.RequestBallActionRpc(BallActionKind.CancelCharge, transform.forward);
+        if (ForwardsToServer && HasBall && IsCharging)
+            SendBallAction(BallActionKind.CancelCharge, transform.forward);
 
         if (interaction != null)
             interaction.CancelCharge();
@@ -218,7 +208,7 @@ public class PlayerBallHandler : MonoBehaviour
         {
             lastSentSprintHeld = held;
             lastSentBurstSprint = burstSprint;
-            netAgent.RequestBallActionRpc(ResolveSprintKind(held, burstSprint), actionDirection);
+            SendBallAction(ResolveSprintKind(held, burstSprint), actionDirection);
         }
 
         if (interaction != null)
@@ -237,30 +227,20 @@ public class PlayerBallHandler : MonoBehaviour
 
         if (ForwardsToServer)
         {
-            netAgent.RequestBallActionRpc(BallActionKind.LobPass, actionDirection);
+            SendBallAction(BallActionKind.LobPass, actionDirection);
+            PlayKickAnimation();
             return true;
         }
 
         Vector3 impulse;
         bool passed = interaction.TryPowerLobPass(Time.time, actionDirection, transform.forward, out impulse);
         if (passed)
-            PublishDirectP2pBallAction(P2pBallActionKind.LobPass);
+            PresentCommittedKick(CaptureShotDirection(impulse, transform.forward), shot: false);
         return passed;
     }
 
     public bool TryPerformOneTouch(OneTouchIntent intent, Vector3 actionDirection)
     {
-        if (ForwardsToServer)
-        {
-            if (intent != OneTouchIntent.Pass && intent != OneTouchIntent.Shot)
-                return false;
-
-            netAgent.RequestBallActionRpc(
-                intent == OneTouchIntent.Pass ? BallActionKind.Pass : BallActionKind.Shoot,
-                actionDirection);
-            return true;
-        }
-
         if (!HasBall)
             return false;
 
@@ -300,12 +280,24 @@ public class PlayerBallHandler : MonoBehaviour
     private static BallActionKind ToChargeReleaseKind(BallChargeAction action) =>
         action == BallChargeAction.Pass ? BallActionKind.ReleaseChargePass : BallActionKind.ReleaseChargeShot;
 
+    private void SendBallAction(BallActionKind kind, Vector3 direction) =>
+        netAgent.RequestBallActionRpc(kind, direction, ball.PossessionRevision);
+
     /// <summary>
     /// 서버가 클라이언트의 요청대로 공 동작을 실행한다.
     /// 여기서는 이미 서버이므로 각 메서드가 그대로 실제 처리를 한다.
     /// </summary>
-    public void ExecuteRequestedAction(BallActionKind kind, Vector3 direction)
+    public void ExecuteRequestedAction(BallActionKind kind, Vector3 direction, uint possessionRevision)
     {
+        if (!NetworkBall.LocalHasAuthority || !isActiveAndEnabled)
+            return;
+
+        // Sprint input can arrive before the player acquires the ball.
+        bool isSprintInput = kind == BallActionKind.SprintDribbleOn
+            || kind == BallActionKind.SprintDribbleBurstOn || kind == BallActionKind.SprintDribbleOff;
+        if (!isSprintInput && (!CanInteract || !OwnsPossession(possessionRevision)))
+            return;
+
         switch (kind)
         {
             case BallActionKind.Shoot: Shoot(direction); break;
@@ -331,27 +323,24 @@ public class PlayerBallHandler : MonoBehaviour
         }
     }
 
-    public void PlayOneTouchWhiff()
-    {
-        if (anim != null)
-            anim.PlayShoot();
-    }
+    public void PlayOneTouchWhiff() => PlayKickAnimation();
 
     private bool TryPass(Vector3 actionDirection)
     {
-        if (ForwardsToServer)
-        {
-            netAgent.RequestBallActionRpc(BallActionKind.Pass, actionDirection);
-            return true;
-        }
-
         if (!HasBall || interaction == null)
             return false;
+
+        if (ForwardsToServer)
+        {
+            SendBallAction(BallActionKind.Pass, actionDirection);
+            PlayKickAnimation();
+            return true;
+        }
 
         Vector3 impulse;
         bool passed = interaction.TryPass(Time.time, actionDirection, transform.forward, out impulse);
         if (passed)
-            PublishDirectP2pBallAction(P2pBallActionKind.Pass);
+            PresentCommittedKick(CaptureShotDirection(impulse, transform.forward), shot: false);
         return passed;
     }
 
@@ -362,6 +351,10 @@ public class PlayerBallHandler : MonoBehaviour
         ReleaseWithImpulse(impulse);
     }
 
+    public bool OwnsPossession(uint revision) => HasBall && PossessionRevision == revision;
+
+    public void CancelLocalBallCharge() => interaction?.CancelCharge();
+
     public static Vector3 CaptureShotDirection(Vector3 actionDirection, Vector3 fallbackForward)
     {
         return BallInteractionController.CaptureDirection(actionDirection, fallbackForward);
@@ -369,9 +362,16 @@ public class PlayerBallHandler : MonoBehaviour
 
     private void OnDisable()
     {
+        ResetBallInput();
+        possession?.ClearIfOwner();
+    }
+
+    public void ResetBallInput()
+    {
+        lastSentSprintHeld = lastSentBurstSprint = false;
+        serverSprintHeld = serverBurstSprint = false;
         if (interaction != null)
             interaction.CancelAll();
-        possession.ClearIfOwner();
     }
 
     private void OnDestroy()
@@ -412,68 +412,45 @@ public class PlayerBallHandler : MonoBehaviour
 
         float resolvedForce = ResolveShotForce(force);
         Vector3 impulse = direction * resolvedForce;
-        PlayShotPresentation(direction);
         if (!ReleaseWithImpulse(impulse))
             return;
 
-        PublishDirectP2pBallAction(P2pBallActionKind.Shot);
         ApplyShotMotion(resolvedForce);
+        PresentCommittedKick(direction, shot: true);
     }
 
     /// <summary>
     /// 슛 연출(모션/이펙트/소리/카메라 흔들림)을 재생한다.
     /// 온라인에서는 서버만 슛을 처리하므로, 서버가 모든 클라에 재생을 알린다.
     /// </summary>
-    private void PlayShotPresentation(Vector3 direction)
+    private void PresentCommittedKick(Vector3 direction, bool shot)
     {
-        // 쏜 본인은 이미 재생했으므로, 서버는 나머지에게만 알린다.
-        if (IsNetworked && netAgent.IsServer)
-            netAgent.BroadcastShotPresentation(direction);
-
-        if (PlaysPresentationLocally)
-            PlayShotPresentationLocal(direction);
+        if (IsNetworked)
+            netAgent.BroadcastKickPresentation(direction, shot);
+        else
+            PlayCommittedKickLocal(direction, shot, playAnimation: true);
     }
 
-    /// <summary>이 클라이언트에서만 슛 연출을 재생한다(연출 복제의 도착 지점).</summary>
-    public void PlayShotPresentationLocal(Vector3 direction)
+    private void PlayKickAnimation() => anim?.PlayShoot();
+
+    public void PlayCommittedKickLocal(Vector3 direction, bool shot, bool playAnimation)
     {
-        if (anim != null)
-            anim.PlayShoot();
+        if (playAnimation)
+            PlayKickAnimation();
+        if (!shot)
+            return;
 
         if (shootEffectPrefab != null && ball != null)
             Instantiate(shootEffectPrefab, ball.transform.position, Quaternion.LookRotation(direction));
         if (AudioManager.Instance != null)
             AudioManager.Instance.PlayShoot();
-        if (actionCamera != null)
+        if (actionCamera != null && (!IsNetworked || netAgent.IsLocalHumanPlayer))
             actionCamera.PlayShootShake();
-    }
-
-    public void PlayP2pPresentation(P2pPresentationAction action, P2pPresentationProfile profile)
-    {
-        if (action != P2pPresentationAction.Pass && action != P2pPresentationAction.Shot)
-            return;
-
-        if (anim != null)
-            anim.PlayP2pPresentation(action, profile.ClipStartOffset, DefenseBlockDirection.Right);
-
-        if (action == P2pPresentationAction.Shot)
-        {
-            if (shootEffectPrefab != null && ball != null)
-                Instantiate(shootEffectPrefab, ball.transform.position, transform.rotation);
-            if (AudioManager.Instance != null)
-                AudioManager.Instance.PlayShoot();
-        }
     }
 
     private bool ReleaseWithImpulse(Vector3 impulse)
     {
         return possession.Release(Time.time, impulse);
-    }
-
-    private static void PublishDirectP2pBallAction(P2pBallActionKind actionKind)
-    {
-        if (BallAuthorityController.Current != null)
-            BallAuthorityController.Current.TryPublishLocalAction(actionKind);
     }
 
     private float ResolveShotForce(float force)
@@ -501,6 +478,8 @@ public class PlayerBallHandler : MonoBehaviour
         if (ownerBody != null)
         {
             Vector3 inheritedVelocity = ownerBody.linearVelocity;
+            if (IsNetworked && !netAgent.IsOwner && TryGetComponent(out DirectP2pMovementSync movement))
+                inheritedVelocity = movement.RemotePlanarVelocity;
             inheritedVelocity.y = 0f;
             ball.AddReleaseVelocity(inheritedVelocity * Config.ShotMomentumInherit);
         }

@@ -56,10 +56,12 @@ public class CombatController : MonoBehaviour
     /// <summary>맞았는지 판정해도 되는지. 오프라인이면 항상, 온라인이면 서버만.</summary>
     private bool HasHitAuthority => !IsNetworked || netAgent.IsServer;
 
-    private P2pCombatReplicator DirectP2p => GetComponent<P2pCombatReplicator>();
+    private DirectP2pCombatSync DirectP2p => GetComponent<DirectP2pCombatSync>();
 
     private readonly CombatActionCooldownTracker actionCooldowns = new CombatActionCooldownTracker();
+    private readonly CombatActionCooldownTracker confirmedAiContactCooldowns = new CombatActionCooldownTracker();
     private float lastSlideTime = -999f;
+    private float lastConfirmedAiTackle = -999f;
     private float slideActiveUntil = -999f;
     private readonly HashSet<CharacterState> hitThisSlide = new HashSet<CharacterState>();
     private static readonly Collider[] overlapBuffer = new Collider[16];
@@ -430,7 +432,9 @@ public class CombatController : MonoBehaviour
     public void ResetCombatState()
     {
         actionCooldowns.Clear();
+        confirmedAiContactCooldowns.Clear();
         lastSlideTime = -999f;
+        lastConfirmedAiTackle = -999f;
         slideActiveUntil = -999f;
         hitThisSlide.Clear();
         grab?.Release();
@@ -480,7 +484,7 @@ public class CombatController : MonoBehaviour
 
     private bool TryBeginDirectP2pAction(P2pCombatActionKind actionKind, Vector3 direction)
     {
-        P2pCombatReplicator directP2p = DirectP2p;
+        DirectP2pCombatSync directP2p = DirectP2p;
         if (directP2p == null || !directP2p.IsReady)
             return false;
 
@@ -546,7 +550,10 @@ public class CombatController : MonoBehaviour
         {
             CharacterState candidate = overlapBuffer[i].GetComponentInParent<CharacterState>();
             NetworkPlayerAgent candidateAgent = candidate != null ? candidate.GetComponent<NetworkPlayerAgent>() : null;
-            if (candidate == null || candidate == state || candidateAgent == null || candidateAgent.IsOwner || candidateAgent.IsAIControlled)
+            if (candidate == null || candidate == state || candidateAgent == null || !candidateAgent.IsSpawned
+                || (candidateAgent.IsAIControlled
+                    ? actionKind == P2pCombatActionKind.Grab || actionKind == P2pCombatActionKind.PowerStun
+                    : candidateAgent.OwnerClientId == netAgent.OwnerClientId))
                 continue;
 
             float distanceSq = (candidate.transform.position - center).sqrMagnitude;
@@ -560,7 +567,37 @@ public class CombatController : MonoBehaviour
         return target != null;
     }
 
-    public P2pCombatResolution ResolveP2pInteraction(P2pCombatActionKind actionKind, Vector3 attackerOrigin)
+    public void ResolveAiContact(CharacterState target, P2pCombatActionKind kind, Vector3 direction)
+    {
+        if (!GameManager.PlayActive || !HasHitAuthority || target == null
+            || kind < P2pCombatActionKind.Punch || kind > P2pCombatActionKind.CrossPunch
+            || state == null || state.IsStunned || state.IsGrabRestricted || (locomotion != null && locomotion.IsDodging)
+            || !TryFindP2pInteractionTarget(kind, direction, out CharacterState observed) || observed != target)
+        {
+            return;
+        }
+
+        bool tackle = kind == P2pCombatActionKind.SlideTackle;
+        if (tackle)
+        {
+            if (Time.time - lastConfirmedAiTackle < SlideCooldown)
+                return;
+            lastConfirmedAiTackle = Time.time;
+        }
+        else if (!confirmedAiContactCooldowns.TryConsume(
+            kind == P2pCombatActionKind.CrossPunch ? CombatActionId.CrossPunch : CombatActionId.BasicPunch,
+            Time.time, kind == P2pCombatActionKind.CrossPunch ? CrossPunchCooldown : PunchCooldown))
+        {
+            return;
+        }
+
+        GetP2pHitValues(kind, out float knockback, out float stun, out bool releaseBall, out float ballKnockback);
+        PowerGaugeGainSource gain = tackle ? PowerGaugeGainSource.SlideTackleHit : kind == P2pCombatActionKind.CrossPunch
+            ? PowerGaugeGainSource.CrossPunchHit : PowerGaugeGainSource.BasicPunchHit;
+        Hit(target, knockback, stun, releaseBall, ballKnockback, tackle ? CombatHitKind.Tackle : CombatHitKind.Standard, gain);
+    }
+
+    public P2pCombatResolution ResolveP2pInteraction(P2pCombatActionKind actionKind, Vector3 attackerOrigin, ulong attackerClientId)
     {
         if (actionKind == P2pCombatActionKind.PowerStun)
         {
@@ -571,6 +608,7 @@ public class CombatController : MonoBehaviour
             }
 
             state.ApplyDirectP2pHit(Vector3.zero, PowerStunDuration);
+            netAgent?.ReportConfirmedHit(attackerClientId, actionKind, attackerOrigin, 0);
             return P2pCombatResolution.Hit;
         }
 
@@ -594,8 +632,11 @@ public class CombatController : MonoBehaviour
                 : P2pCombatResolution.Evade;
         }
 
-        GetP2pHitValues(actionKind, out float knockbackForce, out float stunDuration, out bool releaseBall, out float ballKnockbackForce);
-        ApplyP2pHit(attackerOrigin, knockbackForce, stunDuration, releaseBall, ballKnockbackForce);
+        GetP2pHitValues(actionKind, out float knockbackForce, out float stunDuration, out bool releaseBall, out _);
+        uint possessionRevision = releaseBall && TryGetComponent(out PlayerBallHandler handler) && handler.HasBall
+            ? handler.PossessionRevision : 0;
+        netAgent?.ReportConfirmedHit(attackerClientId, actionKind, attackerOrigin, possessionRevision);
+        ApplyP2pHit(attackerOrigin, knockbackForce, stunDuration);
         return P2pCombatResolution.Hit;
     }
 
@@ -788,12 +829,14 @@ public class CombatController : MonoBehaviour
         PlayerBallHandler victimBall = victim.GetComponent<PlayerBallHandler>();
         if (releaseBallOnHit && victimBall != null && victimBall.HasBall)
         {
-            Vector3 ballImpulse = dir * ballKnockbackForce + Vector3.up * (ballKnockbackForce * 0.3f);
-            victimBall.ForceRelease(ballImpulse);
+            ReleaseHitBall(victimBall, dir, ballKnockbackForce);
         }
 
         victim.ApplyHit(dir * knockbackForce, stunDuration);
-        GetComponent<PowerGauge>()?.TryAdd(gainSource);
+        if (IsNetworked && !netAgent.IsOwner)
+            netAgent.ServerAwardHitPower(gainSource);
+        else
+            GetComponent<PowerGauge>()?.TryAdd(gainSource);
         return CombatHitResolution.Applied;
     }
 
@@ -855,25 +898,66 @@ public class CombatController : MonoBehaviour
     private void ApplyP2pHit(
         Vector3 attackerOrigin,
         float knockbackForce,
-        float stunDuration,
-        bool releaseBallOnHit,
-        float ballKnockbackForce)
+        float stunDuration)
     {
-        Vector3 direction = transform.position - attackerOrigin;
-        direction.y = 0f;
-        direction = CharacterMovementUtility.FlattenOrFallback(direction, transform.forward);
+        Vector3 direction = CharacterMovementUtility.FlattenOrFallback(transform.position - attackerOrigin, transform.forward);
         Vector3 hitPosition = transform.position + Vector3.up - direction * 0.3f;
         PlayHitPresentationLocal(hitPosition, direction, involvesLocalPlayer: true);
 
-        PlayerBallHandler victimBall = GetComponent<PlayerBallHandler>();
-        if (releaseBallOnHit && victimBall != null && victimBall.HasBall)
-        {
-            Vector3 ballImpulse = direction * ballKnockbackForce + Vector3.up * (ballKnockbackForce * 0.3f);
-            victimBall.ForceRelease(ballImpulse);
-        }
-
         state.ApplyDirectP2pHit(direction * knockbackForce, stunDuration);
     }
+
+    public void ApplyConfirmedBallHit(P2pCombatActionKind kind, Vector3 attackerOrigin, uint possessionRevision)
+    {
+        if (!GameManager.PlayActive || !NetworkBall.LocalHasAuthority
+            || kind != P2pCombatActionKind.Punch && kind != P2pCombatActionKind.CrossPunch && kind != P2pCombatActionKind.SlideTackle
+            || !TryGetComponent(out PlayerBallHandler handler) || !handler.OwnsPossession(possessionRevision))
+        {
+            return;
+        }
+
+        GetP2pHitValues(kind, out _, out _, out bool releaseBall, out float ballKnockbackForce);
+        if (releaseBall)
+        {
+            Vector3 direction = CharacterMovementUtility.FlattenOrFallback(transform.position - attackerOrigin, transform.forward);
+            ReleaseHitBall(handler, direction, ballKnockbackForce);
+        }
+    }
+
+    public void MirrorConfirmedHitStun(P2pCombatActionKind kind)
+    {
+        if (kind == P2pCombatActionKind.PowerStun)
+            state?.ApplyConfirmedStun(PowerStunDuration);
+        else
+        {
+            GetP2pHitValues(kind, out _, out float duration, out _, out _);
+            if (duration > 0f)
+                state?.ApplyConfirmedStun(duration);
+        }
+    }
+
+    public bool IsPlausibleContact(P2pCombatActionKind kind, Vector3 attackerOrigin, Vector3 targetPosition)
+    {
+        float reach;
+        if (kind == P2pCombatActionKind.SlideTackle)
+            reach = Config.Tackle.distance + Config.Tackle.hitRadius;
+        else if ((kind == P2pCombatActionKind.Punch || kind == P2pCombatActionKind.CrossPunch || kind == P2pCombatActionKind.PowerStun)
+            && Config.TryGetAction(kind == P2pCombatActionKind.CrossPunch ? CombatActionId.CrossPunch : CombatActionId.BasicPunch, out CombatActionDefinition action))
+            reach = action.range + action.radius;
+        else
+            return false;
+
+        // Direct combat reports the swing's start position. Allow the replicated players to move before the report arrives.
+        float maxDistance = reach + 2f;
+        Vector3 fromObservedAttacker = transform.position - attackerOrigin;
+        Vector3 toTarget = targetPosition - attackerOrigin;
+        fromObservedAttacker.y = toTarget.y = 0f;
+        return fromObservedAttacker.sqrMagnitude <= maxDistance * maxDistance
+            && toTarget.sqrMagnitude <= maxDistance * maxDistance;
+    }
+
+    private static void ReleaseHitBall(PlayerBallHandler handler, Vector3 direction, float force) =>
+        handler.ForceRelease(direction * force + Vector3.up * (force * 0.3f));
 
     private bool TryFindPowerStunTarget(Vector3 direction, out CharacterState target)
     {

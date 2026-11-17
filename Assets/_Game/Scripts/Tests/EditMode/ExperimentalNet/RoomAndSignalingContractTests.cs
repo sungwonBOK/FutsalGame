@@ -2,6 +2,15 @@ using NUnit.Framework;
 
 public class RoomAndSignalingContractTests
 {
+    [TestCase(" abC123 ", "ABC123")]
+    [TestCase("  ", "")]
+    [TestCase("ABC 123", "")]
+    [TestCase("ABC-123", "")]
+    public void SessionCodes_AreNormalizedAndRejectInvalidInput(string input, string expected)
+    {
+        Assert.That(MpsSessionRoomService.NormalizeSessionCode(input), Is.EqualTo(expected));
+    }
+
     [Test]
     public void MpsSessionRoomService_ImplementsRoomServiceBoundary()
     {
@@ -17,8 +26,8 @@ public class RoomAndSignalingContractTests
     }
 
     [Test]
-    public void LobbySignalRelay_ImplementsPeerSignalingTransportBoundary()
+    public void NgoPeerSignalTransport_ImplementsNewSetupSignalBoundary()
     {
-        Assert.That(typeof(IPeerSignalingTransport).IsAssignableFrom(typeof(P2pLobbySignalRelay)), Is.True);
+        Assert.That(typeof(IPeerSignalTransport).IsAssignableFrom(typeof(NgoPeerSignalTransport)), Is.True);
     }
 }

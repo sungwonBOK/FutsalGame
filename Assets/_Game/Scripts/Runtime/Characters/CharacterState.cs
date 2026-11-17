@@ -55,15 +55,20 @@ public class CharacterState : MonoBehaviour
     /// </summary>
     public void ApplyHit(Vector3 knockbackImpulse, float stunDuration)
     {
-        IsStunned = true;
-        usesDirectP2pStun = false;
-        stunUntil = Mathf.Max(stunUntil, Time.time + stunDuration);
+        ApplyConfirmedStun(stunDuration);
 
         // 온라인에서는 이동 권한이 소유자에게 있어 서버가 직접 밀어도 곧 덮어써진다.
         if (netAgent != null && netAgent.IsSpawned)
             netAgent.ServerApplyKnockback(knockbackImpulse);
         else
             rb.AddForce(knockbackImpulse, ForceMode.Impulse);
+    }
+
+    public void ApplyConfirmedStun(float duration)
+    {
+        IsStunned = true;
+        usesDirectP2pStun = false;
+        stunUntil = Mathf.Max(stunUntil, Time.time + duration);
     }
 
     /// <summary>Applies a defender-owned direct-P2P hit without routing it through the NGO host.</summary>

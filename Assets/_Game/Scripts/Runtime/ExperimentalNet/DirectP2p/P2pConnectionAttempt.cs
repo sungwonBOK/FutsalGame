@@ -1,0 +1,362 @@
+using System;
+using System.Collections.Generic;
+
+public sealed class P2pConnectionAttempt
+{
+    private const float OperationTimeoutSeconds = 15f;
+    private const string GameplayChannelLabel = "gameplay-v1";
+
+    private readonly P2pSessionKey session;
+    private readonly ulong localPeerId;
+    private readonly ulong remotePeerId;
+    private readonly bool isOfferer;
+    private readonly IRealtimePeerConnection peerConnection;
+    private readonly P2pSignalInbox inbox;
+    private readonly Queue<string> pendingCandidates = new Queue<string>();
+
+    private IRealtimeDataChannel gameplayChannel;
+    private float operationStartedAt;
+    private float currentTimeSeconds;
+    private string operationName;
+    private bool hasRemoteDescription;
+    private bool disposed;
+
+    public P2pAttemptState State { get; private set; } = P2pAttemptState.Idle;
+    public IRealtimeDataChannel GameplayChannel => gameplayChannel;
+
+    public event Action<DirectP2pSignal> SignalProduced;
+    public event Action<P2pAttemptState, P2pDiagnosticEvent> StateChanged;
+    public event Action<byte[]> GameplayMessageReceived;
+
+    public P2pConnectionAttempt(P2pSessionKey session, ulong localPeerId, IRealtimePeerConnection peerConnection, P2pSignalInbox inbox)
+    {
+        if (!session.Contains(localPeerId))
+            throw new ArgumentException("The local peer must belong to the session.", nameof(localPeerId));
+
+        this.session = session;
+        this.localPeerId = localPeerId;
+        remotePeerId = session.LowerPeerId == localPeerId ? session.HigherPeerId : session.LowerPeerId;
+        isOfferer = localPeerId == session.LowerPeerId;
+        this.peerConnection = peerConnection ?? throw new ArgumentNullException(nameof(peerConnection));
+        this.inbox = inbox ?? throw new ArgumentNullException(nameof(inbox));
+        peerConnection.LocalCandidateReady += HandleLocalCandidate;
+        peerConnection.DataChannelReceived += HandleDataChannel;
+        peerConnection.TransportStateChanged += HandleTransportState;
+    }
+
+    public void Start(float nowSeconds)
+    {
+        currentTimeSeconds = nowSeconds;
+        if (State != P2pAttemptState.Idle)
+            return;
+
+        if (!isOfferer)
+        {
+            BeginWaitingForConnection("started", "waiting for offer");
+            DrainInbox(nowSeconds);
+            return;
+        }
+
+        gameplayChannel = peerConnection.CreateOrderedReliableChannel(GameplayChannelLabel);
+        if (gameplayChannel == null || gameplayChannel.Label != GameplayChannelLabel)
+        {
+            Fail("creating data channel", "channel creation failed");
+            return;
+        }
+
+        AttachGameplayChannel(gameplayChannel);
+        BeginOperation(P2pAttemptState.CreatingOffer, "creating offer", nowSeconds, peerConnection.CreateOffer, CompleteOfferCreated);
+        DrainInbox(nowSeconds);
+    }
+
+    public bool Receive(DirectP2pSignal signal, float nowSeconds)
+    {
+        currentTimeSeconds = nowSeconds;
+        if (IsTerminal || !signal.IsValid || signal.Session != session || signal.SenderId != remotePeerId || signal.RecipientId != localPeerId)
+            return false;
+
+        switch (signal.Kind)
+        {
+            case DirectP2pSignalKind.Candidate:
+                if (!hasRemoteDescription)
+                {
+                    pendingCandidates.Enqueue(signal.Payload);
+                    return true;
+                }
+
+                if (!peerConnection.TryAddIceCandidate(signal.Payload, out _))
+                    Fail("applying candidate", "candidate application failed");
+                return !IsTerminal;
+
+            case DirectP2pSignalKind.Offer:
+                if (isOfferer || State != P2pAttemptState.Connecting)
+                {
+                    Fail("receiving signal", "unexpected offer");
+                    return false;
+                }
+
+                BeginOperation(P2pAttemptState.ApplyingOffer, "applying offer", nowSeconds,
+                    completed => peerConnection.SetRemoteDescription(signal.Payload, true, completed),
+                    CompleteOfferApplied);
+                return true;
+
+            case DirectP2pSignalKind.Answer:
+                if (!isOfferer || State != P2pAttemptState.Connecting)
+                {
+                    Fail("receiving signal", "unexpected answer");
+                    return false;
+                }
+
+                BeginOperation(P2pAttemptState.ApplyingAnswer, "applying answer", nowSeconds,
+                    completed => peerConnection.SetRemoteDescription(signal.Payload, false, completed),
+                    CompleteAnswerApplied);
+                return true;
+
+            default:
+                Fail("receiving signal", "unknown signal kind");
+                return false;
+        }
+    }
+
+    public void Tick(float nowSeconds)
+    {
+        currentTimeSeconds = nowSeconds;
+        if (State == P2pAttemptState.Connecting && gameplayChannel?.IsOpen == true)
+        {
+            HandleChannelOpened();
+            return;
+        }
+
+        if (IsTerminal || nowSeconds - operationStartedAt <= OperationTimeoutSeconds)
+            return;
+
+        if (operationName != null)
+            Fail(operationName, "operation timed out");
+        else if (State == P2pAttemptState.Connecting)
+            Fail("opening channel", "peer negotiation timed out");
+    }
+
+    public void Stop(string reason)
+    {
+        if (disposed || IsTerminal)
+            return;
+
+        DisposePeer();
+        inbox.Remove(session);
+        Transition(P2pAttemptState.Closed, "stopped", "stop", reason);
+    }
+
+    private void CompleteOfferCreated(RealtimeOperationResult result)
+    {
+        if (!RequireSuccess(result, P2pAttemptState.CreatingOffer))
+            return;
+
+        BeginOperation(P2pAttemptState.ApplyingOffer, "applying local offer", currentTimeSeconds,
+            completed => peerConnection.SetLocalDescription(result.Sdp, true, completed),
+            completed => CompleteLocalDescription(completed, DirectP2pSignalKind.Offer, result.Sdp));
+    }
+
+    private void CompleteOfferApplied(RealtimeOperationResult result)
+    {
+        if (!RequireSuccess(result, P2pAttemptState.ApplyingOffer))
+            return;
+
+        hasRemoteDescription = true;
+        ApplyPendingCandidates();
+        if (IsTerminal)
+            return;
+
+        BeginOperation(P2pAttemptState.CreatingAnswer, "creating answer", currentTimeSeconds, peerConnection.CreateAnswer, CompleteAnswerCreated);
+    }
+
+    private void CompleteAnswerCreated(RealtimeOperationResult result)
+    {
+        if (!RequireSuccess(result, P2pAttemptState.CreatingAnswer))
+            return;
+
+        BeginOperation(P2pAttemptState.ApplyingAnswer, "applying local answer", currentTimeSeconds,
+            completed => peerConnection.SetLocalDescription(result.Sdp, false, completed),
+            completed => CompleteLocalDescription(completed, DirectP2pSignalKind.Answer, result.Sdp));
+    }
+
+    private void CompleteAnswerApplied(RealtimeOperationResult result)
+    {
+        if (!RequireSuccess(result, P2pAttemptState.ApplyingAnswer))
+            return;
+
+        hasRemoteDescription = true;
+        ApplyPendingCandidates();
+        if (State == P2pAttemptState.ApplyingAnswer)
+            BeginWaitingForConnection("remote description applied", "opening channel");
+    }
+
+    private void CompleteLocalDescription(RealtimeOperationResult result, DirectP2pSignalKind kind, string sdp)
+    {
+        P2pAttemptState expectedState = kind == DirectP2pSignalKind.Offer ? P2pAttemptState.ApplyingOffer : P2pAttemptState.ApplyingAnswer;
+        if (!RequireSuccess(result, expectedState))
+            return;
+
+        if (!DirectP2pSignal.TryCreate(session, localPeerId, remotePeerId, kind, sdp, out DirectP2pSignal signal, out _))
+        {
+            Fail("creating signal", "local description was invalid");
+            return;
+        }
+
+        BeginWaitingForConnection("signal produced", kind.ToString());
+        SignalProduced?.Invoke(signal);
+    }
+
+    private void BeginWaitingForConnection(string eventName, string operation)
+    {
+        operationName = null;
+        operationStartedAt = currentTimeSeconds;
+        Transition(P2pAttemptState.Connecting, eventName, operation, null);
+    }
+
+    private void BeginOperation(P2pAttemptState state, string operation, float nowSeconds, Action<Action<RealtimeOperationResult>> begin, Action<RealtimeOperationResult> completed)
+    {
+        operationName = operation;
+        operationStartedAt = nowSeconds;
+        Transition(state, "started", operation, null);
+        begin(result =>
+        {
+            if (IsTerminal || operationName != operation)
+                return;
+
+            completed(result);
+        });
+    }
+
+    private bool RequireSuccess(RealtimeOperationResult result, P2pAttemptState expectedState)
+    {
+        if (IsTerminal || State != expectedState)
+            return false;
+
+        if (!result.Succeeded)
+        {
+            Fail(operationName, "operation failed");
+            return false;
+        }
+
+        return true;
+    }
+
+    private void HandleLocalCandidate(string candidate)
+    {
+        if (IsTerminal || !DirectP2pSignal.TryCreate(session, localPeerId, remotePeerId, DirectP2pSignalKind.Candidate, candidate, out DirectP2pSignal signal, out _))
+        {
+            if (!IsTerminal)
+                Fail("creating candidate", "local candidate was invalid");
+            return;
+        }
+
+        SignalProduced?.Invoke(signal);
+    }
+
+    private void HandleDataChannel(IRealtimeDataChannel channel)
+    {
+        if (IsTerminal || isOfferer || gameplayChannel != null || channel == null || channel.Label != GameplayChannelLabel)
+        {
+            Fail("receiving data channel", "unexpected data channel");
+            return;
+        }
+
+        gameplayChannel = channel;
+        AttachGameplayChannel(channel);
+    }
+
+    private void AttachGameplayChannel(IRealtimeDataChannel channel)
+    {
+        channel.Opened += HandleChannelOpened;
+        channel.Closed += HandleChannelClosed;
+        channel.MessageReceived += HandleGameplayMessage;
+    }
+
+    private void HandleChannelOpened()
+    {
+        if (IsTerminal || State == P2pAttemptState.Open)
+            return;
+
+        operationName = null;
+        inbox.Remove(session);
+        Transition(P2pAttemptState.Open, "data channel opened", "opening channel", null);
+    }
+
+    private void HandleChannelClosed()
+    {
+        if (!IsTerminal)
+            Fail("data channel", "channel closed");
+    }
+
+    private void HandleGameplayMessage(byte[] payload)
+    {
+        if (!IsTerminal && payload != null)
+            GameplayMessageReceived?.Invoke(payload);
+    }
+
+    private void HandleTransportState(string state)
+    {
+        if (!IsTerminal && (string.Equals(state, "failed", StringComparison.OrdinalIgnoreCase) || string.Equals(state, "closed", StringComparison.OrdinalIgnoreCase)))
+            Fail("transport", "terminal transport state");
+    }
+
+    private void ApplyPendingCandidates()
+    {
+        while (pendingCandidates.Count > 0)
+        {
+            if (!peerConnection.TryAddIceCandidate(pendingCandidates.Dequeue(), out _))
+            {
+                Fail("applying candidate", "candidate application failed");
+                return;
+            }
+        }
+    }
+
+    private void DrainInbox(float nowSeconds)
+    {
+        foreach (DirectP2pSignal signal in inbox.Drain(session, localPeerId))
+        {
+            if (!Receive(signal, nowSeconds) || IsTerminal)
+                return;
+        }
+    }
+
+    private void Fail(string operation, string reason)
+    {
+        if (IsTerminal)
+            return;
+
+        DisposePeer();
+        inbox.Remove(session);
+        Transition(P2pAttemptState.Failed, "failed", operation, reason);
+    }
+
+    private void DisposePeer()
+    {
+        if (disposed)
+            return;
+
+        disposed = true;
+        if (gameplayChannel != null)
+        {
+            gameplayChannel.Opened -= HandleChannelOpened;
+            gameplayChannel.Closed -= HandleChannelClosed;
+            gameplayChannel.MessageReceived -= HandleGameplayMessage;
+            gameplayChannel.Dispose();
+            gameplayChannel = null;
+        }
+
+        peerConnection.LocalCandidateReady -= HandleLocalCandidate;
+        peerConnection.DataChannelReceived -= HandleDataChannel;
+        peerConnection.TransportStateChanged -= HandleTransportState;
+        peerConnection.Dispose();
+    }
+
+    private bool IsTerminal => State == P2pAttemptState.Failed || State == P2pAttemptState.Closed;
+
+    private void Transition(P2pAttemptState state, string eventName, string operation, string reason)
+    {
+        State = state;
+        StateChanged?.Invoke(state, new P2pDiagnosticEvent(session, remotePeerId, isOfferer, eventName, operation, reason));
+    }
+}
