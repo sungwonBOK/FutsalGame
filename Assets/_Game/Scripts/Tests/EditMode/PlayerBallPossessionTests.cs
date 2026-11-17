@@ -27,6 +27,7 @@ public class PlayerBallPossessionTests
             GameManager match = matchObject.AddComponent<GameManager>();
             match.ApplyReplicatedState(GameManager.MatchState.Playing, 0, 0, 10f, false, "");
             CombatController combat = playerObject.AddComponent<CombatController>();
+            NetworkCombatReceiver receiver = new NetworkCombatReceiver(null, combat);
 
             Assert.That(ball.TryAcquire(owner), Is.True);
             uint staleRevision = ball.PossessionRevision;
@@ -34,10 +35,10 @@ public class PlayerBallPossessionTests
             Assert.That(ball.TryAcquire(owner), Is.True);
 
             owner.ExecuteRequestedAction(BallActionKind.Shoot, Vector3.forward, staleRevision);
-            combat.ApplyConfirmedBallHit(CombatActionKind.SlideTackle, Vector3.back, staleRevision);
+            receiver.ApplyConfirmedBallHit(CombatActionKind.SlideTackle, Vector3.back, staleRevision);
             Assert.That(ball.CurrentOwner, Is.SameAs(owner));
 
-            combat.ApplyConfirmedBallHit(CombatActionKind.SlideTackle, Vector3.back, ball.PossessionRevision);
+            receiver.ApplyConfirmedBallHit(CombatActionKind.SlideTackle, Vector3.back, ball.PossessionRevision);
             Assert.That(ball.CurrentOwner, Is.Null);
             Assert.That(ball.Body.isKinematic, Is.False);
 

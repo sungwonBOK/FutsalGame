@@ -24,6 +24,16 @@ public sealed class OfflineCombatAuthority : ICombatAuthority
 
     public void AwardPower(PowerGaugeGainSource source) => effects.AddPowerLocal(source);
 
-    /// <summary>파워스턴은 별도 동작 모션 없이 대상의 스턴만 보여준다.</summary>
-    public static bool HasActionPresentation(CombatActionKind kind) => kind != CombatActionKind.PowerStun;
+    public bool AllowsLocalGrabEscape => true;
+
+    public void NotifyGrabCancelled()
+    {
+    }
+
+    /// <summary>
+    /// 파워스턴은 별도 동작 모션 없이 대상의 스턴만 보여준다.
+    /// 잡기 모션은 <see cref="GrabController"/>가 잡기에 성공했을 때 재생한다.
+    /// </summary>
+    public static bool HasActionPresentation(CombatActionKind kind) =>
+        kind != CombatActionKind.PowerStun && kind != CombatActionKind.Grab;
 }

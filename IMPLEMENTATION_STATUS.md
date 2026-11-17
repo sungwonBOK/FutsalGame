@@ -5,6 +5,14 @@
 
 현재 체크아웃 기준의 구현 상태만 기록한다. 세부 설계나 작업 이력은 이 문서에 길게 누적하지 않는다.
 
+## 2026-11-17 격투 권한 경계 2단계
+
+- `Combat/` 폴더는 더 이상 `ExperimentalNet` 타입을 참조하지 않는다. `CombatController`는 833줄에서 596줄로 줄었다.
+- 직접 P2P 수신(방어자 쪽 판정, 결과 연출, 잡기 세션), 호스트의 확정 피격 확인, 사람 → AI 접촉 확인은 `ExperimentalNet/Combat/NetworkCombatReceiver`가 맡는다. `NetworkPlayerAgent.CombatReceiver`로 만들어지고, `DirectP2pCombatSync`, `P2pPresentationDispatcher`, `NetworkPlayerAgent`, `NetworkCombatAuthority`가 이를 호출한다.
+- 잡기 시작·취소·탈출 제한도 `ICombatAuthority`(`Submit(Grab)`, `NotifyGrabCancelled`, `AllowsLocalGrabEscape`)를 거친다. 잡기는 기존처럼 직접 P2P로만 전송하고, NGO 요청·방송은 없다.
+- `CombatController`의 새 공개 메서드는 `Config`, `ApplyHitToSelf`, `TryResolveConfirmedContact`, `PlaySlideDustLocal`이다. AI 접촉 쿨다운은 `CombatController`에 남아 `ResetCombatState`에서 함께 초기화된다. 게임 동작과 수치는 바꾸지 않았다.
+- 검증: Unity Editor(Unity MCP) EditMode 전체 269/269 통과. 새 테스트는 `CombatControllerRemoteHitTests`와 `CombatControllerAuthorityTests`의 잡기 테스트다. `NetworkCombatReceiver`의 대부분은 NGO 스폰이 필요해 자동 테스트하지 못했다. 새 Windows 빌드로 직접 P2P 1v1 잡기·탈출·잡기 취소, 사람 → AI 펀치·태클, 피격 연출을 수동으로 확인해야 한다.
+
 ## 2026-11-17 피격 판정 규칙 통합
 
 - 동작 종류 enum은 `CombatActionKind` 하나다(`Punch 0`, `SlideTackle 1`, `CrossPunch 2`, `PowerStun 3`, `Grab 4`). `P2pCombatActionKind`와 변환 함수는 없앴다. NGO RPC 값은 그대로이고, 직접 P2P 패킷은 같은 값을 보내며 패킷 버전을 2로 올렸다. 예전 빌드와 직접 P2P로 함께 플레이할 수 없다. 새 동작은 enum 맨 뒤에만 추가한다.

@@ -22,12 +22,21 @@ public sealed class NetworkCombatAuthority : ICombatAuthority
     {
         CombatRouteInputs inputs = CurrentInputs(out DirectP2pCombatSync directP2p);
 
+        if (kind == CombatActionKind.Grab)
+        {
+            // 잡기는 직접 P2P로만 전송한다. 그 밖에는 기존처럼 이 프로세스에서 잡고, NGO 요청·방송은 없다.
+            return CombatRoutePolicy.Select(inputs) == CombatRoute.DirectPeer
+                && TryBeginDirectPeerAction(directP2p, kind, lockedDirection, combat.TackleActiveTime)
+                    ? CombatSubmitResult.HandledElsewhere
+                    : CombatSubmitResult.ResolveHere;
+        }
+
         if (CombatRoutePolicy.Select(inputs) == CombatRoute.DirectPeer)
         {
             if (kind == CombatActionKind.PowerStun)
             {
                 // 파워스턴은 대상이 있을 때만 시작하고, 실패해도 다른 경로로 넘기지 않는다.
-                if (!combat.TryFindP2pInteractionTarget(kind, lockedDirection, out _))
+                if (agent.CombatReceiver == null || !agent.CombatReceiver.TryFindInteractionTarget(kind, lockedDirection, out _))
                     return CombatSubmitResult.Rejected;
                 return TryBeginDirectPeerAction(directP2p, kind, lockedDirection, combat.TackleActiveTime)
                     ? CombatSubmitResult.HandledElsewhere
@@ -83,6 +92,15 @@ public sealed class NetworkCombatAuthority : ICombatAuthority
             combat.AddPowerLocal(source);
     }
 
+    public bool AllowsLocalGrabEscape => !CurrentInputs(out _).DirectPeerReady;
+
+    public void NotifyGrabCancelled()
+    {
+        DirectP2pCombatSync directP2p = combat.GetComponent<DirectP2pCombatSync>();
+        if (directP2p != null && directP2p.HasActiveLocalGrab)
+            directP2p.SendGrabReleased();
+    }
+
     private CombatRouteInputs CurrentInputs(out DirectP2pCombatSync directP2p)
     {
         directP2p = combat.GetComponent<DirectP2pCombatSync>();
@@ -95,9 +113,8 @@ public sealed class NetworkCombatAuthority : ICombatAuthority
 
     /// <summary>
     /// 직접 P2P 동작을 시작한다. 방어자가 판정할 접촉 지연과 동작 수명을 함께 보낸다.
-    /// 잡기처럼 아직 권한 경계 밖인 동작도 같은 값 표를 쓰도록 공개한다.
     /// </summary>
-    public static bool TryBeginDirectPeerAction(
+    private static bool TryBeginDirectPeerAction(
         DirectP2pCombatSync directP2p, CombatActionKind kind, Vector3 direction, float tackleActiveTime)
     {
         if (directP2p == null || !directP2p.IsReady)

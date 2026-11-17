@@ -85,11 +85,13 @@ public sealed class P2pPresentationDispatcher : MonoBehaviour
     private readonly Dictionary<uint, P2pPresentationProfile> presented = new Dictionary<uint, P2pPresentationProfile>();
     private readonly HashSet<uint> resolved = new HashSet<uint>();
     private readonly HashSet<uint> cancelled = new HashSet<uint>();
-    private CombatController combat;
+    private NetworkPlayerAgent playerAgent;
+
+    private NetworkCombatReceiver Receiver => playerAgent != null ? playerAgent.CombatReceiver : null;
 
     private void Awake()
     {
-        combat = GetComponent<CombatController>();
+        playerAgent = GetComponent<NetworkPlayerAgent>();
     }
 
     public bool TryPresent(P2pPresentationRequest request)
@@ -119,7 +121,7 @@ public sealed class P2pPresentationDispatcher : MonoBehaviour
         }
 
         cancelled.Add(actionId);
-        combat?.CancelP2pPresentation(profile.CancelStyle);
+        Receiver?.CancelPresentation(profile.CancelStyle);
         return true;
     }
 
@@ -132,7 +134,7 @@ public sealed class P2pPresentationDispatcher : MonoBehaviour
             case P2pPresentationAction.Tackle:
             case P2pPresentationAction.Grab:
             case P2pPresentationAction.Block:
-                combat?.PlayP2pPresentation(request.Action, profile, request.AttackerOrigin);
+                Receiver?.PlayPresentation(request.Action, profile, request.AttackerOrigin);
                 break;
         }
     }

@@ -133,6 +133,10 @@ public static class CombatHitRules
         hitPosition = victimPosition + Vector3.up - direction * HitEffectBackOffset;
     }
 
+    /// <summary>피격으로 놓친 공에 줄 충격: 피격 방향으로 force, 위로 force의 30%.</summary>
+    public static Vector3 GetBallReleaseImpulse(Vector3 direction, float force) =>
+        direction * force + Vector3.up * (force * 0.3f);
+
     private static CombatHitProfile FromDefinition(
         CombatConfig config,
         CombatActionKind kind,

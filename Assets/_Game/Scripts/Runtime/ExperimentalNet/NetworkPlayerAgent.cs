@@ -50,6 +50,11 @@ public class NetworkPlayerAgent : NetworkBehaviour
     private CharacterMotor motor;
     private PlayerBallHandler ballHandler;
     private CombatController combat;
+    private NetworkCombatReceiver combatReceiver;
+
+    /// <summary>다른 플레이어에게서 온 전투 메시지를 이 선수에게 적용한다. 전투 컴포넌트가 없으면 null.</summary>
+    public NetworkCombatReceiver CombatReceiver =>
+        combatReceiver ??= combat != null ? new NetworkCombatReceiver(this, combat) : null;
     private CharacterState characterState;
     private MaterialPropertyBlock propertyBlock;
 
@@ -262,16 +267,17 @@ public class NetworkPlayerAgent : NetworkBehaviour
     {
         if (!IsServer || !IsSpawned || !GameManager.PlayActive || IsAIControlled || attackerClientId == OwnerClientId || !IsFinite(attackerOrigin)
             || !NetworkManager.ConnectedClients.TryGetValue(attackerClientId, out NetworkClient attacker)
-            || attacker.PlayerObject == null || !attacker.PlayerObject.TryGetComponent(out CombatController attackerCombat)
-            || !attackerCombat.IsPlausibleContact(kind, attackerOrigin, transform.position))
+            || attacker.PlayerObject == null || !attacker.PlayerObject.TryGetComponent(out NetworkPlayerAgent attackerAgent)
+            || attackerAgent.CombatReceiver == null
+            || !attackerAgent.CombatReceiver.IsPlausibleContact(kind, attackerOrigin, transform.position))
         {
             return;
         }
 
         if (!IsOwner)
-            combat?.MirrorConfirmedHitStun(kind);
+            CombatReceiver?.MirrorConfirmedHitStun(kind);
         if (possessionRevision != 0)
-            combat?.ApplyConfirmedBallHit(kind, attackerOrigin, possessionRevision);
+            CombatReceiver?.ApplyConfirmedBallHit(kind, attackerOrigin, possessionRevision);
     }
 
     public void BroadcastKickPresentation(Vector3 direction, bool shot)
@@ -300,7 +306,7 @@ public class NetworkPlayerAgent : NetworkBehaviour
             return;
         }
 
-        combat?.ResolveAiContact(targetAgent.characterState, kind, direction);
+        CombatReceiver?.ResolveAiContact(targetAgent.characterState, kind, direction);
     }
 
     public void ServerAwardHitPower(PowerGaugeGainSource source)

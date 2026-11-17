@@ -17,7 +17,7 @@ public sealed class DirectP2pCombatSync : MonoBehaviour
     private readonly Dictionary<uint, float> retainedIds = new Dictionary<uint, float>();
 
     private NetworkPlayerAgent playerAgent;
-    private CombatController combat;
+    private NetworkCombatReceiver Receiver => playerAgent != null ? playerAgent.CombatReceiver : null;
     private P2pPresentationDispatcher presentation;
     private IGameplayTransport transport;
     private uint nextActionId;
@@ -33,7 +33,6 @@ public sealed class DirectP2pCombatSync : MonoBehaviour
     private void Awake()
     {
         playerAgent = GetComponent<NetworkPlayerAgent>();
-        combat = GetComponent<CombatController>();
         presentation = GetComponent<P2pPresentationDispatcher>();
     }
 
@@ -64,8 +63,8 @@ public sealed class DirectP2pCombatSync : MonoBehaviour
             }
 
             if (pending.RequestSent || Time.time < pending.ContactAt
-                || combat == null
-                || !combat.TryFindP2pInteractionTarget(pending.ActionKind, pending.Direction, out CharacterState target)
+                || Receiver == null
+                || !Receiver.TryFindInteractionTarget(pending.ActionKind, pending.Direction, out CharacterState target)
                 || !target.TryGetComponent(out NetworkPlayerAgent targetAgent))
             {
                 continue;
@@ -202,7 +201,7 @@ public sealed class DirectP2pCombatSync : MonoBehaviour
                 break;
             case P2pCombatMessageKind.InteractionRequest:
                 if (IsLocalHumanPlayer())
-                    TryResolveIncoming(senderPeerId, message, () => combat.ResolveP2pInteraction(message.ActionKind, message.Origin, senderPeerId));
+                    TryResolveIncoming(senderPeerId, message, () => Receiver.ResolveInteraction(message.ActionKind, message.Origin, senderPeerId));
                 break;
             case P2pCombatMessageKind.InteractionResult:
                 if (isFromThisRemotePlayer && message.Resolution == P2pCombatResolution.Block)
@@ -217,14 +216,14 @@ public sealed class DirectP2pCombatSync : MonoBehaviour
             case P2pCombatMessageKind.GrabStarted:
                 if (IsLocalHumanPlayer() && message.ActionKind == CombatActionKind.Grab)
                 {
-                    combat.BeginP2pGrabWithRemote();
+                    Receiver?.BeginGrabWithRemote();
                     activeGrabId = message.ActionId;
                 }
                 break;
             case P2pCombatMessageKind.GrabReleased:
                 if (IsLocalHumanPlayer() && message.ActionId == activeGrabId)
                 {
-                    combat.ReleaseP2pGrabWithRemote();
+                    Receiver?.ReleaseGrabWithRemote();
                     activeGrabId = 0;
                 }
                 break;
@@ -260,7 +259,7 @@ public sealed class DirectP2pCombatSync : MonoBehaviour
             return;
         Retain(result.ActionId);
         presentation?.MarkResolved(result.ActionId);
-        combat.PlayP2pResultPresentation(result.ActionKind, result.Resolution, result.Origin, result.Direction);
+        Receiver?.PlayResultPresentation(result.ActionKind, result.Resolution, result.Origin, result.Direction);
     }
 
     private bool TryBroadcast(P2pCombatMessage message)

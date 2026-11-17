@@ -173,6 +173,14 @@ public class CombatHitRulesTests
         Assert.That(direction, Is.EqualTo(Vector3.back));
     }
 
+    [Test]
+    public void ABallKnockedLooseFliesAlongTheHitDirectionWithALift()
+    {
+        Vector3 impulse = CombatHitRules.GetBallReleaseImpulse(Vector3.right, 6f);
+
+        Assert.That(Vector3.Distance(impulse, new Vector3(6f, 1.8f, 0f)), Is.LessThan(0.0001f));
+    }
+
     private CharacterState CreateVictim(Vector3 position)
     {
         GameObject go = new GameObject("Victim");

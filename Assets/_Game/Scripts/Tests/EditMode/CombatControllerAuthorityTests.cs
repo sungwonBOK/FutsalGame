@@ -6,6 +6,7 @@ using UnityEngine;
 public class CombatControllerAuthorityTests
 {
     private readonly List<GameObject> created = new List<GameObject>();
+    private readonly List<Object> createdAssets = new List<Object>();
 
     [TearDown]
     public void TearDown()
@@ -13,6 +14,9 @@ public class CombatControllerAuthorityTests
         foreach (GameObject go in created)
             Object.DestroyImmediate(go);
         created.Clear();
+        foreach (Object asset in createdAssets)
+            Object.DestroyImmediate(asset);
+        createdAssets.Clear();
     }
 
     [Test]
@@ -120,6 +124,95 @@ public class CombatControllerAuthorityTests
         Assert.That(target.IsStunned, Is.True);
     }
 
+    [Test]
+    public void WithoutAnInjectedAuthority_GrabHoldsTheTargetInFront()
+    {
+        CombatController attacker = CreateCombatant("Attacker", Vector3.zero);
+        CombatController target = CreateCombatant("Target", Vector3.forward);
+        Physics.SyncTransforms();
+
+        Assert.That(attacker.TryGrab(Vector3.forward), Is.True);
+
+        Assert.That(target.IsHeldByGrab, Is.True);
+    }
+
+    [Test]
+    public void WhenTheAuthorityHandlesTheGrabElsewhere_NoLocalGrabStarts()
+    {
+        CombatController attacker = CreateCombatant("Attacker", Vector3.zero);
+        CombatController target = CreateCombatant("Target", Vector3.forward);
+        FakeCombatAuthority authority = new FakeCombatAuthority { NextResult = CombatSubmitResult.HandledElsewhere };
+        attacker.SetAuthority(authority);
+        Physics.SyncTransforms();
+
+        Assert.That(attacker.TryGrab(Vector3.forward), Is.True);
+
+        Assert.That(authority.Submitted, Has.Count.EqualTo(1));
+        Assert.That(authority.Submitted[0].kind, Is.EqualTo(CombatActionKind.Grab));
+        Assert.That(target.IsHeldByGrab, Is.False);
+    }
+
+    [Test]
+    public void WhenTheAuthorityRejectsTheGrab_NothingStarts()
+    {
+        CombatController attacker = CreateCombatant("Attacker", Vector3.zero);
+        CombatController target = CreateCombatant("Target", Vector3.forward);
+        attacker.SetAuthority(new FakeCombatAuthority { NextResult = CombatSubmitResult.Rejected });
+        Physics.SyncTransforms();
+
+        Assert.That(attacker.TryGrab(Vector3.forward), Is.False);
+        Assert.That(target.IsHeldByGrab, Is.False);
+    }
+
+    [Test]
+    public void CancellingAGrabNotifiesTheAuthority()
+    {
+        CombatController attacker = CreateCombatant("Attacker", Vector3.zero);
+        CreateCombatant("Target", Vector3.forward);
+        UseConfigWithoutGrabCancelDelay(attacker);
+        FakeCombatAuthority authority = new FakeCombatAuthority();
+        attacker.SetAuthority(authority);
+        Physics.SyncTransforms();
+        Assert.That(attacker.TryGrab(Vector3.forward), Is.True);
+
+        Assert.That(attacker.TryCancelGrab(), Is.True);
+
+        Assert.That(authority.GrabCancelledCount, Is.EqualTo(1));
+    }
+
+    [TestCase(false, true)]
+    [TestCase(true, false)]
+    public void AHeldPlayerEscapesOnlyWhenTheAuthorityAllowsIt(bool allowsEscape, bool stillHeld)
+    {
+        CombatController attacker = CreateCombatant("Attacker", Vector3.zero);
+        CombatController target = CreateCombatant("Target", Vector3.forward);
+        target.SetAuthority(new FakeCombatAuthority { AllowsLocalGrabEscapeValue = allowsEscape });
+        Physics.SyncTransforms();
+        Assert.That(attacker.TryGrab(Vector3.forward), Is.True);
+
+        target.TryEscapeGrab(Vector3.back);
+
+        Assert.That(target.IsHeldByGrab, Is.EqualTo(stillHeld));
+    }
+
+    [Test]
+    public void OfflineGrabHasNoActionPresentationOfItsOwn()
+    {
+        Assert.That(OfflineCombatAuthority.HasActionPresentation(CombatActionKind.Grab), Is.False);
+    }
+
+    private void UseConfigWithoutGrabCancelDelay(CombatController combat)
+    {
+        CombatConfig config = ScriptableObject.CreateInstance<CombatConfig>();
+        createdAssets.Add(config);
+        CombatConfig.GrabSettings grab = config.Grab;
+        config.Grab = new CombatConfig.GrabSettings(
+            grab.range, grab.radius, grab.duration, 0f, grab.holderMovementMultiplier, grab.animationSpeed);
+        typeof(CombatController)
+            .GetField("config", BindingFlags.Instance | BindingFlags.NonPublic)
+            .SetValue(combat, config);
+    }
+
     private static void Perform(CombatController combat, CombatActionKind kind, Vector3 direction)
     {
         switch (kind)
@@ -148,6 +241,7 @@ public class CombatControllerAuthorityTests
         InvokePrivate(locomotion, "Awake");
         InvokePrivate(combat, "Awake");
         InvokePrivate(go.GetComponent<DefenseController>(), "Awake");
+        InvokePrivate(go.GetComponent<GrabController>(), "Awake");
         return combat;
     }
 
@@ -180,5 +274,12 @@ public class CombatControllerAuthorityTests
             PublishedVictims.Add(victim);
 
         public void AwardPower(PowerGaugeGainSource source) => Awarded.Add(source);
+
+        public bool AllowsLocalGrabEscapeValue = true;
+        public int GrabCancelledCount;
+
+        public bool AllowsLocalGrabEscape => AllowsLocalGrabEscapeValue;
+
+        public void NotifyGrabCancelled() => GrabCancelledCount++;
     }
 }

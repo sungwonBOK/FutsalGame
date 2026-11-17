@@ -33,6 +33,12 @@ public interface ICombatAuthority
 
     /// <summary>공격자의 파워 게이지 보상을 지급하거나, 원격 소유자에게 지급을 요청한다.</summary>
     void AwardPower(PowerGaugeGainSource source);
+
+    /// <summary>잡힌 선수가 이 프로세스에서 스스로 빠져나와도 되는지. 직접 P2P 중이면 잡은 쪽이 풀어야 한다.</summary>
+    bool AllowsLocalGrabEscape { get; }
+
+    /// <summary>내가 잡기를 취소했음을 알린다(직접 P2P면 상대에게 해제를 보낸다).</summary>
+    void NotifyGrabCancelled();
 }
 
 /// <summary>권한 구현이 이 클라이언트에서만 재생시키는 전투 효과.</summary>
