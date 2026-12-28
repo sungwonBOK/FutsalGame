@@ -10,12 +10,14 @@ using UnityEngine.SceneManagement;
 public partial class LobbyController
 {
     private const double RoomConnectTimeout = 20;
+    private const int QuickMatchJoinAttempts = 3;
     private PregameMenu menu;
     private MpsSessionRoomService roomService;
     private MpsRoomDefinition activeRoom;
     private MpsRoomDefinition[] roomList = Array.Empty<MpsRoomDefinition>();
     private string roomStatus = string.Empty;
     private bool roomBusy;
+    private bool roomSearchFailed;
     private bool lanMenu;
     private bool practiceStarted;
     private bool hadRoomConnection;
@@ -23,7 +25,7 @@ public partial class LobbyController
     private double nextSignalingRegistrationAt;
     private List<TeamSlot> visibleSlots;
 
-    public string RoomTitle => activeRoom?.Name ?? "LAN room";
+    public string RoomTitle => activeRoom?.Name ?? "LAN 방";
     public string RoomCode => roomService?.ActiveSession?.Code ?? string.Empty;
     public string RoomStatus => roomStatus;
     public IReadOnlyList<MpsRoomDefinition> RoomList => roomList;
@@ -83,13 +85,47 @@ public partial class LobbyController
     public bool IsRoomPlayerReady(ulong clientId) => IsInRoom && gameReadyClientIds.Contains(clientId);
 
     public Task<bool> CreateOnlineRoomAsync(string name, int maxPlayers, bool isPrivate) =>
-        EnterOnlineRoomAsync(() => GetRoomService().CreateRoomAsync(name, maxPlayers, isPrivate), "Creating room…");
+        EnterOnlineRoomAsync(() => GetRoomService().CreateRoomAsync(name, maxPlayers, isPrivate), "방을 만드는 중입니다…");
 
     public Task<bool> JoinOnlineRoomAsync(MpsRoomDefinition room) =>
-        EnterOnlineRoomAsync(() => GetRoomService().JoinRoomAsync(room?.Id), "Joining room…");
+        EnterOnlineRoomAsync(() => GetRoomService().JoinRoomAsync(room?.Id), "방에 들어가는 중입니다…");
 
     public Task<bool> JoinOnlineByCodeAsync(string code) =>
-        EnterOnlineRoomAsync(() => GetRoomService().JoinByCodeAsync(code), "Checking room code…", joiningByCode: true);
+        EnterOnlineRoomAsync(() => GetRoomService().JoinByCodeAsync(code), "방 코드를 확인하는 중입니다…", joiningByCode: true);
+
+    /// <summary>들어갈 수 있는 공개방에 바로 참가하고, 없으면 새 공개방을 만든다.</summary>
+    public async Task<bool> QuickMatchAsync(string newRoomName)
+    {
+        await FindOnlineRoomsAsync();
+        if (this == null || roomBusy || IsInRoom || practiceStarted)
+            return false;
+        if (roomSearchFailed)
+            return false;
+
+        List<MpsRoomDefinition> candidates = QuickMatchPolicy.OrderCandidates(roomList);
+        if (candidates.Count == 0)
+        {
+            // 두 사람이 동시에 눌러 각자 방을 만드는 일을 줄이려고, 서로 다른 시간만큼 기다린 뒤 한 번 더 찾는다.
+            await Task.Delay(UnityEngine.Random.Range(1000, 3000));
+            if (this == null || roomBusy || IsInRoom || practiceStarted)
+                return false;
+            await FindOnlineRoomsAsync();
+            if (this == null || roomBusy || IsInRoom || practiceStarted || roomSearchFailed)
+                return false;
+            candidates = QuickMatchPolicy.OrderCandidates(roomList);
+        }
+
+        for (int i = 0; i < candidates.Count && i < QuickMatchJoinAttempts; i++)
+        {
+            // 목록을 받은 뒤 방이 차거나 닫혔을 수 있으므로 다음 방으로 넘어간다.
+            if (await JoinOnlineRoomAsync(candidates[i]))
+                return true;
+            if (this == null)
+                return false;
+        }
+
+        return await CreateOnlineRoomAsync(newRoomName, MpsRoomDefinition.MaximumPlayers, false);
+    }
 
     public async Task FindOnlineRoomsAsync()
     {
@@ -97,14 +133,16 @@ public partial class LobbyController
             return;
 
         roomBusy = true;
-        roomStatus = "Finding rooms…";
+        roomStatus = "방을 찾는 중입니다…";
         try
         {
+            roomSearchFailed = false;
             roomList = await GetRoomService().BrowsePublicRoomsAsync();
-            roomStatus = roomList.Length == 0 ? "No public rooms. Create one or join with a code." : string.Empty;
+            roomStatus = roomList.Length == 0 ? "지금 열린 공개방이 없습니다. 방을 만들거나 코드로 참가해 보세요." : string.Empty;
         }
         catch (Exception error)
         {
+            roomSearchFailed = true;
             roomList = Array.Empty<MpsRoomDefinition>();
             roomStatus = DescribeRoomError(error);
         }
@@ -121,7 +159,7 @@ public partial class LobbyController
 
         bool reloadAfterMatch = matchStarted.Value;
         roomBusy = true;
-        roomStatus = "Leaving room…";
+        roomStatus = "방에서 나가는 중입니다…";
         try
         {
             await ReleaseRoomAsync();
@@ -146,7 +184,7 @@ public partial class LobbyController
             return false;
 
         await LeaveRoomAsync();
-        return await EnterOnlineRoomAsync(() => GetRoomService().JoinRoomAsync(roomId), "Reconnecting…");
+        return await EnterOnlineRoomAsync(() => GetRoomService().JoinRoomAsync(roomId), "다시 연결하는 중입니다…");
     }
 
     public void ChooseRoomTeam(byte team)
@@ -165,6 +203,24 @@ public partial class LobbyController
         if (IsRoomHost && !IsMatchPlaying && !roomBusy && slotIndex >= 0 && slotIndex < slots.Count
             && slots[slotIndex].type != Occupant.Human)
             SvSet(slotIndex, enabled ? Occupant.AI : Occupant.Empty, 0);
+    }
+
+    public bool HasOpenSlots
+    {
+        get
+        {
+            foreach (TeamSlot slot in RoomSlots)
+                if (slot.type == Occupant.Empty)
+                    return true;
+            return false;
+        }
+    }
+
+    public void FillRoomWithAi()
+    {
+        for (int i = 0; i < slots.Count; i++)
+            if (slots[i].type == Occupant.Empty)
+                SetRoomAi(i, true);
     }
 
     public void ToggleRoomReady()
@@ -253,13 +309,13 @@ public partial class LobbyController
             NetworkManager network = NetworkManager.Singleton;
             if (network == null || network.IsListening || network.ShutdownInProgress
                 || !(network.NetworkConfig.NetworkTransport is UnityTransport transport))
-                throw new InvalidOperationException("The network is still shutting down. Try again shortly.");
+                throw new InvalidOperationException("이전 연결을 정리하는 중입니다. 잠시 후 다시 시도해 주세요.");
 
             NetworkConnectionReporter.Instance?.Clear();
             usesMpsRelaySession = true;
             transport.UseWebSockets = true;
             MpsRoomDefinition joined = await enter();
-            roomStatus = "Connecting to the room…";
+            roomStatus = "방에 연결하는 중입니다…";
             await WaitForRoomConnectionAsync(network);
 
             activeRoom = joined;
@@ -300,14 +356,14 @@ public partial class LobbyController
             await Task.Yield();
         }
 
-        throw new TimeoutException("Could not connect to the room. Check your internet connection and try again.");
+        throw new TimeoutException("방에 연결하지 못했습니다. 인터넷 연결을 확인하고 다시 시도해 주세요.");
     }
 
     private async Task CloseDisconnectedRoomAsync()
     {
         await LeaveRoomAsync();
         if (this != null && string.IsNullOrEmpty(roomStatus))
-            roomStatus = "The room connection ended. Find a room or try the code again.";
+            roomStatus = "방 연결이 끊겼습니다. 방을 다시 찾거나 코드를 입력해 주세요.";
     }
 
     private async Task ReleaseRoomAsync()
@@ -336,7 +392,7 @@ public partial class LobbyController
         }
     }
 
-    private MpsSessionRoomService GetRoomService() => roomService ??= new MpsSessionRoomService($"frontend-v2-{Application.version}");
+    private MpsSessionRoomService GetRoomService() => roomService ??= new MpsSessionRoomService($"frontend-v3-{Application.version}");
 
     private static string DescribeRoomError(Exception error, bool joiningByCode = false)
     {
@@ -345,20 +401,20 @@ public partial class LobbyController
         if (error is SessionException sessionError)
         {
             if (sessionError.Error == SessionError.RateLimitExceeded)
-                return "Too many requests. Wait a moment and try again.";
+                return "요청이 너무 많습니다. 잠시 후 다시 시도해 주세요.";
             if (sessionError.Error == SessionError.SessionNotFound || sessionError.Error == SessionError.SessionDeleted
                 || sessionError.Error == SessionError.InvalidSessionIdentifier)
-                return "Room not found. Check the code or create a new room.";
+                return "방을 찾을 수 없습니다. 코드를 확인하거나 새 방을 만들어 주세요.";
 
             string response = sessionError.Message ?? string.Empty;
             if (response.IndexOf("full", StringComparison.OrdinalIgnoreCase) >= 0)
-                return "This room is full.";
+                return "방이 가득 찼습니다.";
             if (response.IndexOf("locked", StringComparison.OrdinalIgnoreCase) >= 0)
-                return "This room is already starting a match.";
+                return "이미 경기를 시작한 방입니다.";
         }
         if (joiningByCode)
-            return "Could not join with that code. Check the code or ask the host for a new one.";
-        return "Could not complete the room request. Check your connection and try again.";
+            return "이 코드로 참가하지 못했습니다. 코드를 확인하거나 방장에게 새 코드를 받아 주세요.";
+        return "요청을 처리하지 못했습니다. 인터넷 연결을 확인하고 다시 시도해 주세요.";
     }
 
     private void OpenLegacyLanMenu()

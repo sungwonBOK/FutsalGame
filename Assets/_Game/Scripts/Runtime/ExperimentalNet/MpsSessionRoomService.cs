@@ -22,7 +22,7 @@ public sealed class MpsSessionRoomService : IRoomService
     public async Task<MpsRoomDefinition> CreateRoomAsync(string roomName, int maxPlayers, bool isPrivate)
     {
         if (!MpsRoomDefinition.TryCreate(roomName, maxPlayers, isPrivate, buildKey, out MpsRoomDefinition requestedRoom))
-            throw new ArgumentException("The room name or player limit is invalid.");
+            throw new ArgumentException("방 이름이나 인원 설정이 올바르지 않습니다.");
 
         RequireNoActiveSession();
         await RelayConnectionService.InitializeAsync();
@@ -101,7 +101,7 @@ public sealed class MpsSessionRoomService : IRoomService
     {
         string normalizedCode = NormalizeSessionCode(code);
         if (normalizedCode.Length == 0)
-            throw new ArgumentException("Enter the room code using letters and numbers.", nameof(code));
+            throw new ArgumentException("방 코드는 영문과 숫자로 입력해 주세요.", nameof(code));
 
         RequireNoActiveSession();
         await RelayConnectionService.InitializeAsync();
@@ -153,14 +153,14 @@ public sealed class MpsSessionRoomService : IRoomService
     private void RequireNoActiveSession()
     {
         if (ActiveSession != null)
-            throw new InvalidOperationException("Leave the current room before joining another one.");
+            throw new InvalidOperationException("지금 있는 방에서 먼저 나가 주세요.");
     }
 
     private MpsRoomDefinition DescribeCompatibleSession()
     {
         MpsRoomDefinition room = DescribeActiveSession();
         if (room.BuildKey != buildKey)
-            throw new InvalidOperationException("This room was created by a different game version.");
+            throw new InvalidOperationException("다른 게임 버전에서 만든 방입니다.");
 
         return room;
     }

@@ -40,15 +40,15 @@ public sealed partial class PregameMenu
 
     private void BuildOnline()
     {
-        onlineBack = Header("ONLINE", ShowMain);
-        firstControl = onlineCreate = ui.Button(pageRoot, "CREATE ROOM", 90, 169, 685, 89,
+        onlineBack = Header("친구와 하기", ShowMain);
+        firstControl = onlineCreate = ui.Button(pageRoot, "방 만들기", 90, 169, 685, 89,
             () => Show(Page.Create), true, 36);
-        onlineJoinCode = ui.Button(pageRoot, "JOIN BY CODE", 805, 169, 705, 89,
+        onlineJoinCode = ui.Button(pageRoot, "코드로 참가", 805, 169, 705, 89,
             () => Show(Page.Code), size: 36);
 
         RectTransform panel = Frame(pageRoot, "Public rooms", 90, 300, 1420, 500);
-        ui.Label(panel, "Public rooms heading", "PUBLIC ROOMS", 30, 16, 950, 71, 43, true);
-        onlineRefresh = ui.Button(panel, "REFRESH", 1180, 23, 204, 48,
+        ui.Label(panel, "Public rooms heading", "공개방", 30, 16, 950, 71, 34, true);
+        onlineRefresh = ui.Button(panel, "새로고침", 1180, 23, 204, 48,
             () => _ = lobby.FindOnlineRoomsAsync(), size: 22);
 
         RectTransform scrollArea = Rect(panel, "Room list", 30, 92, 1358, RoomListHeight);
@@ -98,7 +98,7 @@ public sealed partial class PregameMenu
         if (emptyRooms.gameObject.activeSelf != isEmpty)
             emptyRooms.gameObject.SetActive(isEmpty);
         if (isEmpty)
-            emptyRooms.text = string.IsNullOrEmpty(status) ? "No public rooms found." : status;
+            emptyRooms.text = string.IsNullOrEmpty(status) ? "지금 열린 공개방이 없습니다." : status;
         browserStatus.text = isEmpty ? string.Empty : status;
         browserStatus.color = lobby.HasRoomConnectionProblem ? Orange : Muted;
     }
@@ -142,18 +142,18 @@ public sealed partial class PregameMenu
     private void BuildCreate()
     {
         statusAtPageOpen = lobby.RoomStatus;
-        createBack = Header("CREATE ROOM", () => Show(Page.Online));
+        createBack = Header("방 만들기", () => Show(Page.Online));
         RectTransform panel = Frame(pageRoot, "Create form", 90, 199, 1420, 613);
-        ui.Label(panel, "Room name label", "ROOM NAME", 35, 63, 247, 62, 25, true);
-        firstControl = roomName = ui.Input(panel, "Room name", "Room name", 272, 63, 423, 32);
-        roomName.SetTextWithoutNotify("Warehouse Scrim");
+        ui.Label(panel, "Room name label", "방 이름", 35, 63, 247, 62, 25, true);
+        firstControl = roomName = ui.Input(panel, "Room name", "방 이름 입력", 272, 63, 423, 32);
+        roomName.SetTextWithoutNotify(PlayerNickname.Load() + "의 방");
 
-        ui.Label(panel, "Visibility label", "VISIBILITY", 35, 153, 247, 58, 25, true);
-        publicButton = ui.Button(panel, "PUBLIC", 272, 153, 201, 57, () => SelectPrivacy(false), size: 23);
-        privateButton = ui.Button(panel, "PRIVATE", 489, 153, 206, 57, () => SelectPrivacy(true), size: 23);
+        ui.Label(panel, "Visibility label", "공개 여부", 35, 153, 247, 58, 25, true);
+        publicButton = ui.Button(panel, "공개", 272, 153, 201, 57, () => SelectPrivacy(false), size: 23);
+        privateButton = ui.Button(panel, "비공개", 489, 153, 206, 57, () => SelectPrivacy(true), size: 23);
         SelectPrivacy(privateRoom);
 
-        ui.Label(panel, "Capacity label", "MAX PLAYERS", 35, 238, 247, 58, 25, true);
+        ui.Label(panel, "Capacity label", "최대 인원", 35, 238, 247, 58, 25, true);
         fewerPlayers = ui.Button(panel, "−", 272, 238, 78, 57, () => SetCapacity(maxPlayers - 1), size: 28);
         morePlayers = ui.Button(panel, "+", 617, 238, 78, 57, () => SetCapacity(maxPlayers + 1), size: 28);
         RectTransform players = Rect(panel, "Capacity", 363, 238, 241, 57);
@@ -162,7 +162,7 @@ public sealed partial class PregameMenu
         SetCapacity(maxPlayers);
 
         createStatus = ui.Label(panel, "Status", "", 36, 320, 660, 92, 23);
-        createSubmit = ui.Button(panel, "CREATE ROOM", 35, 451, 660, 89,
+        createSubmit = ui.Button(panel, "방 만들기", 35, 451, 660, 89,
             () => _ = lobby.CreateOnlineRoomAsync(roomName.text.Trim(), maxPlayers, privateRoom), true, 36);
         roomName.onValueChanged.AddListener(_ => UpdateCreate());
 
@@ -181,7 +181,7 @@ public sealed partial class PregameMenu
         }
         Shape(Rect(preview, "Map name background", 2, 391, 629, 91),
             new Color32(13, 38, 46, 255), new Color32(8, 23, 32, 255));
-        ui.Label(preview, "Map name", "WAREHOUSE", 29, 402, 570, 59, 36, true);
+        ui.Label(preview, "Map name", "창고 경기장", 29, 402, 570, 59, 36, true);
         UpdateCreate();
     }
 
@@ -216,16 +216,16 @@ public sealed partial class PregameMenu
     private void BuildCode()
     {
         statusAtPageOpen = lobby.RoomStatus;
-        codeBack = Header("JOIN BY CODE", () => Show(Page.Online));
+        codeBack = Header("코드로 참가", () => Show(Page.Online));
         RectTransform panel = Frame(pageRoot, "Join form", 90, 200, 800, 367);
-        ui.Label(panel, "Code label", "ROOM CODE", 36, 34, 725, 55, 29, true);
-        firstControl = codeInput = ui.Input(panel, "Room code", "Enter invite code", 36, 103, 728, 12);
+        ui.Label(panel, "Code label", "친구에게 받은 방 코드", 36, 34, 725, 55, 29, true);
+        firstControl = codeInput = ui.Input(panel, "Room code", "방 코드 입력", 36, 103, 728, 12);
         codeInput.onValidateInput = (_, _, character) =>
         {
             char upper = char.ToUpperInvariant(character);
             return (upper >= 'A' && upper <= 'Z') || (upper >= '0' && upper <= '9') ? upper : '\0';
         };
-        codeSubmit = ui.Button(panel, "JOIN ROOM", 36, 200, 728, 85,
+        codeSubmit = ui.Button(panel, "참가하기", 36, 200, 728, 85,
             () => _ = lobby.JoinOnlineByCodeAsync(codeInput.text.Trim().ToUpperInvariant()), true, 33);
         codeStatus = ui.Label(panel, "Status", "", 36, 294, 728, 64, 23);
         codeInput.onValueChanged.AddListener(_ => UpdateCode());

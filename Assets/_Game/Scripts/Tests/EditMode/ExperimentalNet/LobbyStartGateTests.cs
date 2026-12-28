@@ -11,14 +11,14 @@ public sealed class LobbyStartGateTests
     [Test]
     public void AGuestWithEverythingReadyWaitsForTheHost()
     {
-        Assert.That(LobbyStartGate.GetBlockReason(ReadyLanHost(isServer: false)), Is.EqualTo("Waiting for the host to start…"));
+        Assert.That(LobbyStartGate.GetBlockReason(ReadyLanHost(isServer: false)), Is.EqualTo("방장이 시작하기를 기다리는 중입니다…"));
     }
 
     [Test]
     public void NothingStartsOutsideARoomOrOnceTheMatchIsRunning()
     {
-        Assert.That(LobbyStartGate.GetBlockReason(ReadyLanHost(inRoom: false)), Is.EqualTo("Waiting for the room connection…"));
-        Assert.That(LobbyStartGate.GetBlockReason(ReadyLanHost(matchStarted: true)), Is.EqualTo("Waiting for the room connection…"));
+        Assert.That(LobbyStartGate.GetBlockReason(ReadyLanHost(inRoom: false)), Is.EqualTo("방에 연결하는 중입니다…"));
+        Assert.That(LobbyStartGate.GetBlockReason(ReadyLanHost(matchStarted: true)), Is.EqualTo("방에 연결하는 중입니다…"));
     }
 
     [TestCase(1, false)]
@@ -28,7 +28,7 @@ public sealed class LobbyStartGateTests
     {
         Assert.That(
             LobbyStartGate.GetBlockReason(ReadyLanHost(connected: connected, usesRelay: usesRelay)),
-            Is.EqualTo("Waiting for another player…"));
+            Is.EqualTo("다른 플레이어를 기다리는 중입니다…"));
     }
 
     [Test]
@@ -36,31 +36,31 @@ public sealed class LobbyStartGateTests
     {
         LobbyStartInputs inputs = ReadyLanHost(usesRelay: true, sessionPlayerCount: 3);
 
-        Assert.That(LobbyStartGate.GetBlockReason(inputs), Is.EqualTo("Waiting for players to finish joining…"));
+        Assert.That(LobbyStartGate.GetBlockReason(inputs), Is.EqualTo("플레이어가 들어오는 중입니다…"));
     }
 
     [Test]
     public void AConnectionProblemExplainsWhatToDoForEachRole()
     {
         Assert.That(LobbyStartGate.GetBlockReason(ReadyLanHost(hasConnectionProblem: true)),
-            Is.EqualTo("Direct LAN connection failed. Leave and use Online Play to allow relaying."));
+            Is.EqualTo("LAN 직접 연결에 실패했습니다. 나간 뒤 온라인 방을 이용해 주세요."));
         Assert.That(LobbyStartGate.GetBlockReason(ReadyLanHost(usesRelay: true, hasConnectionProblem: true)),
-            Is.EqualTo("Match connection failed. Ask the affected player to rejoin, or create a new room."));
+            Is.EqualTo("경기 연결에 실패했습니다. 문제가 있는 플레이어가 다시 들어오거나 방을 새로 만들어 주세요."));
         Assert.That(LobbyStartGate.GetBlockReason(ReadyLanHost(usesRelay: true, isServer: false, hasConnectionProblem: true)),
-            Is.EqualTo("Match connection failed. Reconnect to the room and try again."));
+            Is.EqualTo("경기 연결에 실패했습니다. 다시 연결을 눌러 주세요."));
     }
 
     [Test]
     public void TheHostWaitsUntilEveryPlayerHasATeam()
     {
-        Assert.That(LobbyStartGate.GetBlockReason(ReadyLanHost(unassignedHumans: 1)), Is.EqualTo("Every player needs a team."));
+        Assert.That(LobbyStartGate.GetBlockReason(ReadyLanHost(unassignedHumans: 1)), Is.EqualTo("모든 플레이어가 팀을 골라야 합니다."));
     }
 
     [Test]
     public void TheMatchWaitsForTheDirectConnectionAndThenForEveryoneToReadyUp()
     {
-        Assert.That(LobbyStartGate.GetBlockReason(ReadyLanHost(gameplayReady: false)), Is.EqualTo("Connecting players for the match…"));
-        Assert.That(LobbyStartGate.GetBlockReason(ReadyLanHost(allReady: false)), Is.EqualTo("Waiting for players to ready up…"));
+        Assert.That(LobbyStartGate.GetBlockReason(ReadyLanHost(gameplayReady: false)), Is.EqualTo("플레이어끼리 연결하는 중입니다…"));
+        Assert.That(LobbyStartGate.GetBlockReason(ReadyLanHost(allReady: false)), Is.EqualTo("모두 준비를 마치면 시작할 수 있습니다."));
     }
 
     [Test]

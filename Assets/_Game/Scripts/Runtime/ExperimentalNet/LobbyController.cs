@@ -18,6 +18,17 @@ public struct TeamSlot : INetworkSerializeByMemcpy, IEquatable<TeamSlot>
     public override int GetHashCode() => (team, (byte)type, clientId).GetHashCode();
 }
 
+/// <summary>접속한 사람의 표시 이름.</summary>
+public struct PlayerNameEntry : INetworkSerializeByMemcpy, IEquatable<PlayerNameEntry>
+{
+    public ulong clientId;
+    public FixedString64Bytes name;
+
+    public bool Equals(PlayerNameEntry o) => clientId == o.clientId && name.Equals(o.name);
+    public override bool Equals(object o) => o is PlayerNameEntry e && Equals(e);
+    public override int GetHashCode() => (clientId, name).GetHashCode();
+}
+
 /// <summary>Owns the synchronized teams, readiness and match start for the scene.</summary>
 public partial class LobbyController : NetworkBehaviour
 {
@@ -34,6 +45,7 @@ public partial class LobbyController : NetworkBehaviour
     private readonly NetworkList<ulong> p2pParticipantClientIds = new NetworkList<ulong>();
     private readonly NetworkList<ulong> p2pMeshReadyClientIds = new NetworkList<ulong>();
     private readonly NetworkList<ulong> gameReadyClientIds = new NetworkList<ulong>();
+    private readonly NetworkList<PlayerNameEntry> playerNames = new NetworkList<PlayerNameEntry>();
     private readonly NetworkVariable<bool> matchStarted = new NetworkVariable<bool>(false);
     private readonly NetworkVariable<FixedString128Bytes> lanRoomId = new NetworkVariable<FixedString128Bytes>();
     private readonly HashSet<ulong> signalingReadyClients = new HashSet<ulong>();
@@ -53,6 +65,7 @@ public partial class LobbyController : NetworkBehaviour
             p2pParticipantClientIds.Clear();
             p2pMeshReadyClientIds.Clear();
             gameReadyClientIds.Clear();
+            playerNames.Clear();
             matchStarted.Value = false;
             for (byte t = 0; t < 2; t++)
                 for (int i = 0; i < Mathf.Max(defaultSlotsPerTeam, MpsRoomDefinition.MaximumPlayers / 2); i++)
@@ -77,6 +90,7 @@ public partial class LobbyController : NetworkBehaviour
         if (matchStarted.Value && !IsServer)
             EnterStartedMatch();
 
+        SubmitLocalNickname();
     }
 
     public override void OnNetworkDespawn()
@@ -349,6 +363,7 @@ public partial class LobbyController : NetworkBehaviour
             }
         }
 
+        RemovePlayerName(clientId);
         SetP2pMeshReady(clientId, false);
         signalingReadyClients.Remove(clientId);
         ClearGameReady();

@@ -135,6 +135,7 @@ public sealed class AppearancePreviewStage : IDisposable
             ReleaseCapture(captures[0]);
         texture.Release();
         UnityEngine.Object.Destroy(texture);
+        root.SetActive(false); // Destroy는 프레임 끝에 처리되므로, 그 사이 다른 미리보기에 찍히지 않게 먼저 숨긴다.
         UnityEngine.Object.Destroy(root);
     }
 }

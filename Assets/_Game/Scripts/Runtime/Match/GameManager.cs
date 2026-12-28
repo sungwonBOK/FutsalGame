@@ -39,6 +39,8 @@ public class GameManager : MonoBehaviour
     [SerializeField] private int targetScore = 0;
 
     [Header("Kickoff / Timing")]
+    [Tooltip("새 경기에서 카운트다운 전에 팀 소개를 보여 주는 시간(초). 재시작에는 쓰지 않는다.")]
+    [SerializeField] private float introDuration = 3.5f;
     [Tooltip("킥오프 카운트다운 시작 숫자 (3 → \"3, 2, 1, START!\").")]
     [SerializeField] private int countdownFrom = 3;
     [Tooltip("카운트다운 숫자 하나당 표시 시간(초).")]
@@ -168,7 +170,7 @@ public class GameManager : MonoBehaviour
             return;
 
         StopAllCoroutines();
-        StartCoroutine(NewMatchRoutine());
+        StartCoroutine(NewMatchRoutine(introDuration));
     }
 
     private void Update()
@@ -243,7 +245,7 @@ public class GameManager : MonoBehaviour
     // --- 경기 흐름 ---
 
     /// <summary>0:0, 시간 리셋, 위치 리셋 후 킥오프부터 새 경기 시작. (최초 시작/재시작 공용)</summary>
-    private IEnumerator NewMatchRoutine()
+    private IEnumerator NewMatchRoutine(float introSeconds = 0f)
     {
         matchHasBegun = true;
         // 재시작이 일시정지 화면에서 눌릴 수 있으니 확실히 복구.
@@ -255,6 +257,16 @@ public class GameManager : MonoBehaviour
         TimeRemaining = matchDuration;
         scoringLocked = false;
         Resetter.ApplyToAll(MatchResetScope.NewMatch);
+
+        if (introSeconds > 0f)
+        {
+            State = MatchState.Kickoff;
+            CenterMessage = "";
+            RefreshPlayActive();
+            Resetter.ResetCharacters();
+            Resetter.ResetBall();
+            yield return new WaitForSeconds(introSeconds);
+        }
 
         yield return StartCoroutine(KickoffRoutine());
     }

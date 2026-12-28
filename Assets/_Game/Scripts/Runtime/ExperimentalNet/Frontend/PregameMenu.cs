@@ -8,7 +8,7 @@ using static PregameControls;
 
 public sealed partial class PregameMenu : MonoBehaviour
 {
-    private enum Page { Main, Online, Create, Code, Room, Settings, LegacyLan, Customize }
+    private enum Page { Main, Online, Create, Code, Room, Settings, LegacyLan, Customize, QuickMatch }
 
     private const float Width = 1600;
     private const float Height = 900;
@@ -100,6 +100,8 @@ public sealed partial class PregameMenu : MonoBehaviour
         bool playing = lobby.IsMatchPlaying;
         if (playing || practice)
         {
+            if (!wasPlaying)
+                PregameMatchIntro.Play(transform, ui, lobby, practice);
             SetOverlayVisible(false);
         }
         else if (inRoom && (!wasInRoom || wasPlaying || page != Page.Room))
@@ -109,13 +111,13 @@ public sealed partial class PregameMenu : MonoBehaviour
         else if (!inRoom && (wasInRoom || wasPlaying || page == Page.Room) && !lobby.IsRoomBusy)
         {
             if (page == Page.Room)
-                Show(Page.Online);
+                OpenOnline();
             else if (page == Page.LegacyLan)
                 Show(Page.Main);
         }
 
         wasInRoom = inRoom;
-        wasPlaying = playing;
+        wasPlaying = playing || practice;
         if (!canvas.gameObject.activeSelf)
             return;
 
@@ -132,6 +134,9 @@ public sealed partial class PregameMenu : MonoBehaviour
                 break;
             case Page.Room:
                 UpdateRoom();
+                break;
+            case Page.QuickMatch:
+                UpdateQuickMatch();
                 break;
         }
 
@@ -176,8 +181,11 @@ public sealed partial class PregameMenu : MonoBehaviour
     {
         switch (page)
         {
+            case Page.QuickMatch when IsQuickMatchSearching:
+                break;
             case Page.Online:
             case Page.Settings:
+            case Page.QuickMatch:
             case Page.Customize:
                 ShowMain();
                 break;
@@ -227,9 +235,11 @@ public sealed partial class PregameMenu : MonoBehaviour
             case Page.Code: BuildCode(); break;
             case Page.Room: BuildRoom(); break;
             case Page.Settings: BuildSettings(); break;
+            case Page.QuickMatch: BuildQuickMatch(); break;
             case Page.Customize: firstControl = AppearanceScreen.Open(pageRoot, ui, ShowMain); break;
         }
 
+        pageRoot.gameObject.AddComponent<PregamePageTransition>();
         if (firstControl != null)
             events.SetSelectedGameObject(firstControl.gameObject);
     }
@@ -254,39 +264,59 @@ public sealed partial class PregameMenu : MonoBehaviour
 
     private void BuildMain()
     {
-        RectTransform rail = Rect(pageRoot, "Menu panel", -95, -40, 740, 980);
+        RectTransform rail = Rect(pageRoot, "Menu panel", -95, -40, 790, 980);
         Shape(rail, new Color32(8, 16, 22, 248), new Color32(8, 16, 22, 222), 105);
-        Text title = ui.Label(pageRoot, "Futsal Brawl", "FUTSAL\nBRAWL", 90, 102, 520, 296, 113, true);
-        title.lineSpacing = 0.86f;
-        Shape(Rect(pageRoot, "Accent", 94, 407, 350, 9), Orange, new Color32(230, 92, 17, 255), 7);
+        Text title = ui.Label(pageRoot, "Futsal Brawl", "FUTSAL BRAWL", 90, 62, 560, 84, 60, true);
+        title.horizontalOverflow = HorizontalWrapMode.Overflow;
+        Shape(Rect(pageRoot, "Accent", 94, 150, 210, 7), Orange, new Color32(230, 92, 17, 255), 5);
 
-        firstControl = ui.Button(pageRoot, "PLAY ONLINE", 71, 462, 472, 88, () =>
-        {
-            Show(Page.Online);
-            _ = lobby.FindOnlineRoomsAsync();
-        }, true, 37);
-        ui.Button(pageRoot, "내 선수", 71, 562, 440, 68, () => Show(Page.Customize), size: 30);
-        ui.Button(pageRoot, "PRACTICE", 71, 641, 412, 62, () =>
-        {
-            lobby.StartPractice();
-            practice = true;
-            SetOverlayVisible(false);
-        }, size: 28);
-        ui.Button(pageRoot, "SETTINGS", 71, 714, 384, 56, () => Show(Page.Settings), size: 26);
+        firstControl = ui.MenuItem(pageRoot, "빠른 시작", "열린 방에 바로 들어가고, 없으면 새 방을 엽니다",
+            71, 196, 560, 128, OpenQuickMatch, true);
+        ui.MenuItem(pageRoot, "친구와 하기", "방 만들기 · 코드로 참가 · 공개방 목록", 71, 344, 530, 88, OpenOnline);
+        ui.MenuItem(pageRoot, "연습 경기", "AI를 상대로 바로 시작", 71, 446, 508, 88, StartPractice);
+        ui.MenuItem(pageRoot, "내 선수", "얼굴 · 체형 · 머리 꾸미기", 71, 548, 486, 88, () => Show(Page.Customize));
+        ui.MenuItem(pageRoot, "설정", "소리 · 화면 · 조작법", 71, 650, 464, 88, () => Show(Page.Settings));
+
         bool hasLan = openLan != null && (Debug.isDebugBuild || Application.isEditor);
         if (hasLan)
-            ui.Button(pageRoot, "LAN TEST", 71, 780, 183, 46, () => Show(Page.LegacyLan), size: 19);
+            ui.Button(pageRoot, "LAN 테스트", 71, 780, 183, 46, () => Show(Page.LegacyLan), size: 18);
 #if UNITY_STANDALONE
-        ui.Button(pageRoot, "EXIT", hasLan ? 271 : 71, 780, 112, 46, () => Application.Quit(), size: 19);
+        ui.Button(pageRoot, "종료", hasLan ? 271 : 71, 780, 112, 46, () => Application.Quit(), size: 18);
 #endif
+        BuildPlayerCard();
+    }
+
+    private void BuildPlayerCard()
+    {
+        bool hasHero = PregameHeroCard.TryCreate(pageRoot, 1040, 96, 470, 580);
+        float top = hasHero ? 676 : 700;
+        RectTransform plate = Frame(pageRoot, "Player plate", 1040, top, 470, 124);
+        ui.Label(plate, "Nickname label", "닉네임", 24, 8, 300, 32, 18, true).color = Muted;
+        InputField nickname = ui.Input(plate, "Nickname", "닉네임 입력", 22, 44, 426, PlayerNickname.MaximumLength);
+        nickname.SetTextWithoutNotify(PlayerNickname.Load());
+        nickname.onEndEdit.AddListener(value => nickname.SetTextWithoutNotify(PlayerNickname.Save(value)));
+    }
+
+    private void StartPractice()
+    {
+        lobby.StartPractice();
+        practice = true;
+    }
+
+    private void OpenOnline()
+    {
+        Show(Page.Online);
+        // 연결이 끊긴 이유가 표시 중이면 새로고침 문구로 덮지 않는다.
+        if (string.IsNullOrEmpty(lobby.RoomStatus))
+            _ = lobby.FindOnlineRoomsAsync();
     }
 
     private void BuildSettings()
     {
-        firstControl = Header("SETTINGS", ShowMain);
+        firstControl = Header("설정", ShowMain);
         RectTransform panel = Frame(pageRoot, "Settings", 90, 200, 700, 265);
-        ui.Label(panel, "Master volume", "MASTER VOLUME", 30, 28, 370, 61, 29, true);
-        Text volume = ui.Label(panel, "Volume", "", 482, 28, 121, 61, 29,
+        ui.Label(panel, "Master volume", "전체 소리", 30, 28, 370, 61, 27, true);
+        Text volume = ui.Label(panel, "Volume", "", 482, 28, 121, 61, 27,
             alignment: TextAnchor.MiddleCenter);
         void SetVolume(float value)
         {
@@ -301,15 +331,19 @@ public sealed partial class PregameMenu : MonoBehaviour
         ui.Button(panel, "−", 424, 38, 53, 42, () => SetVolume(AudioListener.volume - 0.1f), size: 27);
         ui.Button(panel, "+", 617, 38, 53, 42, () => SetVolume(AudioListener.volume + 0.1f), size: 27);
 
-        ui.Label(panel, "Display mode", "DISPLAY MODE", 30, 130, 320, 61, 29, true);
+        ui.Label(panel, "Display mode", "화면 모드", 30, 130, 320, 61, 27, true);
         Button mode = null;
-        mode = ui.Button(panel, UnityEngine.Screen.fullScreen ? "FULLSCREEN" : "WINDOWED",
+        mode = ui.Button(panel, UnityEngine.Screen.fullScreen ? "전체 화면" : "창 모드",
             406, 136, 264, 59, () =>
             {
                 bool fullscreen = !UnityEngine.Screen.fullScreen;
                 UnityEngine.Screen.fullScreen = fullscreen;
-                mode.GetComponentInChildren<Text>().text = fullscreen ? "FULLSCREEN" : "WINDOWED";
+                mode.GetComponentInChildren<Text>().text = fullscreen ? "전체 화면" : "창 모드";
             }, size: 22);
+
+        RectTransform guide = Frame(pageRoot, "Controls", 820, 200, 690, 400);
+        ui.Label(guide, "Controls title", "조작법", 30, 18, 400, 56, 29, true);
+        PregameControlsGuide.Build(ui, guide, 30, 90, 640, 2, 56);
     }
 
     private void OnDestroy()

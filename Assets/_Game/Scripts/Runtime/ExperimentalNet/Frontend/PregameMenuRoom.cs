@@ -25,15 +25,17 @@ public sealed partial class PregameMenu
     private Text roomCodeText;
     private Button copyRoomCode;
     private Text copyCodeCaption;
-    private Button readyButton;
-    private Text readyButtonCaption;
-    private Button startButton;
+    private Button mainAction;
+    private Text mainActionCaption;
+    private Button cancelReadyButton;
+    private Button fillAiButton;
     private Button leaveButton;
     private Button retryButton;
     private Text readyCount;
     private Text roomHint;
     private Text connectionHint;
     private float copiedUntil;
+    private bool startRequested;
 
     private void BuildRoom()
     {
@@ -43,13 +45,14 @@ public sealed partial class PregameMenu
         roomHeading.resizeTextMinSize = 29;
         roomHeading.resizeTextMaxSize = 54;
         roomCodeText = ui.Label(header, "Room code", "", 875, 0, 358, 106, 26, true, TextAnchor.MiddleRight);
-        copyRoomCode = ui.Button(header, "COPY", 1264, 27, 125, 50, () =>
+        copyRoomCode = ui.Button(header, "복사", 1264, 27, 125, 50, () =>
         {
             GUIUtility.systemCopyBuffer = lobby.RoomCode;
             copiedUntil = Time.unscaledTime + 2f;
         }, size: 22);
         copyCodeCaption = copyRoomCode.GetComponentInChildren<Text>();
         copiedUntil = 0;
+        startRequested = false;
 
         teamRows = new RosterRow[2][];
         teamButtons = new Button[2];
@@ -58,24 +61,23 @@ public sealed partial class PregameMenu
         BuildTeam(1, "RED", 815, new Color32(181, 76, 47, 255), new Color32(136, 48, 37, 255));
 
         RectTransform footer = Frame(pageRoot, "Action bar", 90, 684, 1420, 131);
-        readyCount = ui.Label(footer, "Ready count", "", 29, 7, 330, 59, 33, true);
-        roomHint = ui.Label(footer, "Start status", "", 29, 65, 825, 48, 23);
+        readyCount = ui.Label(footer, "Ready count", "", 29, 14, 470, 50, 30, true);
+        roomHint = ui.Label(footer, "Start status", "", 29, 62, 480, 56, 19);
         roomHint.color = Muted;
 
-        firstControl = readyButton = ui.Button(footer, "READY", 473, 22, 196, 54,
-            lobby.ToggleRoomReady, size: 23);
-        readyButtonCaption = readyButton.GetComponentInChildren<Text>();
-        retryButton = ui.Button(footer, "RETRY", 686, 22, 164, 54,
-            () => _ = lobby.RefreshRoomConnection(), size: 23);
-        leaveButton = ui.Button(footer, "LEAVE", 871, 22, 153, 70,
-            () => _ = lobby.LeaveRoomAsync(), size: 24);
-        startButton = ui.Button(footer, "START MATCH", 1036, 16, 359, 83,
-            lobby.StartRoomMatch, true, 33);
+        fillAiButton = ui.Button(footer, "빈자리 AI로 채우기", 520, 38, 232, 56, lobby.FillRoomWithAi, size: 20);
+        retryButton = ui.Button(footer, "다시 연결", 520, 38, 232, 56,
+            () => _ = lobby.RefreshRoomConnection(), size: 21);
+        cancelReadyButton = ui.Button(footer, "준비 취소", 766, 38, 140, 56, lobby.ToggleRoomReady, size: 20);
+        leaveButton = ui.Button(footer, "나가기", 920, 38, 116, 56,
+            () => _ = lobby.LeaveRoomAsync(), size: 20);
+        firstControl = mainAction = ui.Button(footer, "준비하기", 1054, 20, 341, 91, RunMainAction, true, 34);
+        mainActionCaption = mainAction.GetComponentInChildren<Text>();
 
         connectionHint = ui.Label(pageRoot, "Room connection status", "", 119, 818, 1370, 65, 23);
         UpdateRoom();
-        if (!readyButton.interactable)
-            firstControl = startButton.gameObject.activeSelf && startButton.interactable ? startButton : leaveButton;
+        if (!mainAction.interactable)
+            firstControl = leaveButton;
     }
 
     private void BuildTeam(byte team, string title, int x, Color top, Color bottom)
@@ -98,14 +100,14 @@ public sealed partial class PregameMenu
                 Ready = ui.Label(rowParent, "Ready state", "", 422, 0, 214, 52, 21,
                     alignment: TextAnchor.MiddleRight)
             };
-            row.AiButton = ui.Button(rowParent, "ADD AI", 460, 8, 184, 37,
+            row.AiButton = ui.Button(rowParent, "AI 넣기", 460, 8, 184, 37,
                 () => lobby.SetRoomAi(row.SlotIndex, !row.IsAi), size: 17);
             row.AiCaption = row.AiButton.GetComponentInChildren<Text>();
             rows[i] = row;
         }
 
         teamRows[team] = rows;
-        teamButtons[team] = ui.Button(card, "JOIN " + title, 17, 390, 661, 51,
+        teamButtons[team] = ui.Button(card, title + " 팀으로 이동", 17, 390, 661, 51,
             () => lobby.ChooseRoomTeam(team), size: 24);
         teamButtonCaptions[team] = teamButtons[team].GetComponentInChildren<Text>();
     }
@@ -115,9 +117,9 @@ public sealed partial class PregameMenu
         roomHeading.text = lobby.RoomTitle;
         string code = lobby.RoomCode;
         bool hasCode = !string.IsNullOrEmpty(code);
-        roomCodeText.text = hasCode ? "CODE  " + code : "";
+        roomCodeText.text = hasCode ? "방 코드  " + code : "";
         copyRoomCode.gameObject.SetActive(hasCode);
-        copyCodeCaption.text = Time.unscaledTime < copiedUntil ? "COPIED" : "COPY";
+        copyCodeCaption.text = Time.unscaledTime < copiedUntil ? "복사됨" : "복사";
 
         bool available = !lobby.IsRoomBusy;
         bool problem = lobby.HasRoomConnectionProblem;
@@ -128,18 +130,46 @@ public sealed partial class PregameMenu
         UpdateTeam(1, "RED", available, isHost, requiresReady, slots);
 
         readyCount.text = requiresReady
-            ? $"{lobby.ReadyPlayers}/{lobby.ConnectedPlayers} READY"
-            : $"{lobby.ConnectedPlayers} {(lobby.ConnectedPlayers == 1 ? "PLAYER" : "PLAYERS")}";
-        readyButtonCaption.text = lobby.IsLocalReady ? "CANCEL READY" : "READY";
-        readyButton.interactable = available && requiresReady;
-        startButton.gameObject.SetActive(isHost);
-        startButton.interactable = available && lobby.CanStartOnlineMatch;
+            ? $"준비 {lobby.ReadyPlayers} / {lobby.ConnectedPlayers}"
+            : $"참가 {lobby.ConnectedPlayers}명";
+        UpdateMainAction(available, isHost, requiresReady);
+        fillAiButton.gameObject.SetActive(isHost && lobby.HasOpenSlots);
+        fillAiButton.interactable = available;
         leaveButton.interactable = available;
         retryButton.gameObject.SetActive(lobby.CanRetryRoomConnection);
         retryButton.interactable = available;
-        roomHint.text = lobby.MatchStartHint;
+        roomHint.text = isHost && !requiresReady && lobby.CanStartOnlineMatch
+            ? "코드를 보내 친구를 초대하세요. 시작하면 더 들어올 수 없습니다."
+            : lobby.MatchStartHint;
         connectionHint.text = lobby.RoomStatus;
         connectionHint.color = problem ? Orange : Muted;
+    }
+
+    /// <summary>지금 해야 할 행동 하나만 크게 보여 준다: 준비하기, 그다음 방장은 경기 시작.</summary>
+    private void UpdateMainAction(bool available, bool isHost, bool requiresReady)
+    {
+        bool mustReady = requiresReady && !lobby.IsLocalReady;
+        startRequested &= !available;
+        mainActionCaption.text = startRequested ? "시작하는 중…"
+            : mustReady ? "준비하기" : isHost ? "경기 시작" : "시작 대기 중";
+        bool wasInteractable = mainAction.interactable;
+        mainAction.interactable = available && (mustReady || lobby.CanStartOnlineMatch);
+        // 잠긴 동안 선택이 나가기로 옮겨 갔다면 되돌려, Enter를 눌렀을 때 방을 나가지 않게 한다.
+        if (!wasInteractable && mainAction.interactable && events.currentSelectedGameObject == leaveButton.gameObject)
+            events.SetSelectedGameObject(mainAction.gameObject);
+        cancelReadyButton.gameObject.SetActive(requiresReady && lobby.IsLocalReady);
+        cancelReadyButton.interactable = available;
+    }
+
+    private void RunMainAction()
+    {
+        if (lobby.OnlineMatchNeedsReady && !lobby.IsLocalReady)
+            lobby.ToggleRoomReady();
+        else
+        {
+            startRequested = true;
+            lobby.StartRoomMatch();
+        }
     }
 
     private void UpdateTeam(int team, string name, bool available, bool isHost, bool requiresReady,
@@ -167,30 +197,27 @@ public sealed partial class PregameMenu
             row.Root.SetActive(true);
             row.OccupantName.text = DescribeOccupant(slot, local);
             row.OccupantName.color = slot.type == Occupant.Empty ? Muted : TextColor;
-            row.Ready.text = human && requiresReady ? (ready ? "READY" : "NOT READY") : "";
+            row.Ready.text = human && requiresReady ? (ready ? "준비 완료" : "준비 중") : "";
             row.Ready.color = ready ? Cyan : Muted;
             row.AiButton.gameObject.SetActive(isHost && !human);
             row.AiButton.interactable = available;
-            row.AiCaption.text = row.IsAi ? "REMOVE AI" : "ADD AI";
+            row.AiCaption.text = row.IsAi ? "AI 빼기" : "AI 넣기";
         }
 
         for (int i = next; i < rows.Length; i++)
             rows[i].Root.SetActive(false);
 
         teamButtons[team].interactable = available && hasOpenSlot && !playerIsOnTeam;
-        teamButtonCaptions[team].text = playerIsOnTeam ? "YOUR TEAM" : hasOpenSlot ? "JOIN " + name : "TEAM FULL";
+        teamButtonCaptions[team].text = playerIsOnTeam ? "내 팀" : hasOpenSlot ? name + " 팀으로 이동" : "자리 없음";
     }
 
     private string DescribeOccupant(TeamSlot slot, bool isLocal)
     {
-        switch (slot.type)
-        {
-            case Occupant.Empty: return "OPEN SLOT";
-            case Occupant.AI: return "AI";
-            default:
-                if (slot.clientId == lobby.RoomHostClientId)
-                    return isLocal ? "HOST  ·  YOU" : "HOST";
-                return isLocal ? "YOU" : $"PLAYER {slot.clientId}";
-        }
+        if (slot.type == Occupant.Empty)
+            return "빈자리";
+        string name = PregameRosterNames.Describe(lobby, slot);
+        if (slot.type == Occupant.Human && slot.clientId == lobby.RoomHostClientId)
+            name += "  ·  방장";
+        return isLocal ? name + "  ·  나" : name;
     }
 }

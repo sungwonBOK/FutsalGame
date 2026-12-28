@@ -51,28 +51,28 @@ public static class LobbyStartGate
     public static string GetBlockReason(in LobbyStartInputs inputs)
     {
         if (!inputs.InRoom || inputs.MatchStarted)
-            return "Waiting for the room connection…";
+            return "방에 연결하는 중입니다…";
         if (!P2pPlayerCountPolicy.IsSupported(inputs.ConnectedPlayers) || (!inputs.UsesRelaySession && inputs.ConnectedPlayers < 2))
-            return "Waiting for another player…";
+            return "다른 플레이어를 기다리는 중입니다…";
         if (inputs.IsServer && inputs.SessionPlayerCount != LobbyStartInputs.NoSession
             && inputs.SessionPlayerCount != inputs.ConnectedPlayers)
-            return "Waiting for players to finish joining…";
+            return "플레이어가 들어오는 중입니다…";
         if (inputs.HasConnectionProblem)
         {
             if (!inputs.UsesRelaySession)
-                return "Direct LAN connection failed. Leave and use Online Play to allow relaying.";
-            return inputs.IsServer ? "Match connection failed. Ask the affected player to rejoin, or create a new room."
-                : "Match connection failed. Reconnect to the room and try again.";
+                return "LAN 직접 연결에 실패했습니다. 나간 뒤 온라인 방을 이용해 주세요.";
+            return inputs.IsServer ? "경기 연결에 실패했습니다. 문제가 있는 플레이어가 다시 들어오거나 방을 새로 만들어 주세요."
+                : "경기 연결에 실패했습니다. 다시 연결을 눌러 주세요.";
         }
         if (inputs.IsServer && inputs.UnassignedHumans != 0)
-            return "Every player needs a team.";
+            return "모든 플레이어가 팀을 골라야 합니다.";
         if (!NeedsReady(inputs.InRoom, inputs.ConnectedPlayers, inputs.UsesRelaySession))
             return string.Empty;
         if (!inputs.GameplayConnectionReady)
-            return "Connecting players for the match…";
+            return "플레이어끼리 연결하는 중입니다…";
         if (!inputs.AllParticipantsGameReady)
-            return "Waiting for players to ready up…";
-        return inputs.IsServer ? string.Empty : "Waiting for the host to start…";
+            return "모두 준비를 마치면 시작할 수 있습니다.";
+        return inputs.IsServer ? string.Empty : "방장이 시작하기를 기다리는 중입니다…";
     }
 
     /// <summary>직접 P2P 연결과 준비 표시가 있어야 시작할 수 있는지. 혼자인 온라인 방은 필요 없다.</summary>
