@@ -116,7 +116,7 @@
 
 2. Unity Hub에서 클론한 프로젝트 폴더를 엽니다.
 3. Unity 패키지 설치가 완료될 때까지 기다립니다.
-4. `Assets/_Game/Scenes/SampleScene.unity`를 열고 Play 버튼을 누릅니다.
+4. `Assets/_Game/Scenes/WarehouseArenaPreview.unity`를 열고 Play 버튼을 누릅니다.
 
 ---
 

@@ -90,7 +90,7 @@
 ## 2026-11-13 창고형 풋살장 프리뷰
 
 - `Assets/_Game/Scenes/WarehouseArenaPreview.unity`의 창고형 코트는 72×36m 테스트 크기다. `Arena Geometry`의 X/Z 스케일을 조절하면 36×18m 원본 모델과 바닥·벽 충돌체가 함께 변경된다. 모델은 `Assets/_Game/Environment/WarehouseArena/WarehouseArena.fbx`, Blender 원본은 `ArtSource/Maps/WarehouseArena_Blockout.blend`에 있다.
-- 프리뷰는 `SampleScene`을 복제하여 기존 바닥·벽 충돌체, 골대 프레임과 득점 트리거를 사용한다. 빌드 설정은 `SampleScene`을 가리킨다.
+- 프리뷰는 `SampleScene`을 복제하여 기존 바닥·벽 충돌체, 골대 프레임과 득점 트리거를 사용한다. 2026-12-28부터 기본 구장이며, 빌드는 이 씬으로 시작한다. `SampleScene`은 빌드 목록의 두 번째로 남겨 둔다.
 - 골대 입구는 코트 중앙 기준 X=±30m이며 기둥 중심 간격은 9m, 크로스바 중심 높이는 2.6m다. 코트 크기를 다시 조절할 때 골대 프레임·그물·득점 트리거·조준 기준점과 조명 배치를 함께 확인한다. 킥오프 및 자동 스폰 위치는 기존 값을 사용한다.
 
 ## 2026-08-13 Direct WebRTC P2P replacement
