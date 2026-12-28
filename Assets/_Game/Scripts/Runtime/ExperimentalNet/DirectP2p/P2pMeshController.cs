@@ -54,6 +54,10 @@ public static class P2pMeshRequirements
     }
 }
 
+/// <summary>
+/// 참가자마다 경기 데이터를 주고받을 경로를 유지한다. 직접 연결을 먼저 시도하고,
+/// 실패하거나 경기 중 끊기면 그 상대만 중계 경로(방장)로 바꾼다. 나머지 직접 연결은 그대로 둔다.
+/// </summary>
 [DisallowMultipleComponent]
 public sealed class P2pMeshController : MonoBehaviour
 {
@@ -61,6 +65,7 @@ public sealed class P2pMeshController : MonoBehaviour
     private readonly HashSet<ulong> failedPeerCreations = new HashSet<ulong>();
     private readonly P2pSignalInbox inbox = new P2pSignalInbox();
     private Func<ulong, IRealtimePeerConnection> peerConnectionFactory;
+    private IPeerGameplayRelay gameplayRelay;
     private RTCConfiguration iceConfiguration = WebRtcIceConfiguration.Lan;
     private bool isLan = true;
     private string roomId;
@@ -68,9 +73,13 @@ public sealed class P2pMeshController : MonoBehaviour
     private HashSet<ulong> participants = new HashSet<ulong>();
     private bool configured;
 
+    /// <summary>모든 참가자와 직접 또는 중계로 데이터를 주고받을 수 있는지.</summary>
     public bool IsMeshOpen { get; private set; }
-    public bool HasRemotePeers => attempts.Count > 0;
+    public bool HasRemotePeers => attempts.Count + failedPeerCreations.Count > 0;
+    /// <summary>직접 연결에 실패했고 대신할 중계 경로도 없는 상대가 있는지.</summary>
     public bool HasFailedPeer { get; private set; }
+    /// <summary>중계 경로를 쓰는 상대가 있는지.</summary>
+    public bool HasRelayedPeer { get; private set; }
     public event Action<ulong, P2pAttemptState, P2pDiagnosticEvent> PeerStateChanged;
     public event Action<DirectP2pSignal> SignalProduced;
     public event Action<ulong, byte[]> GameplayPayloadReceived;
@@ -82,6 +91,19 @@ public sealed class P2pMeshController : MonoBehaviour
 
         iceConfiguration = configuration;
         isLan = lan;
+    }
+
+    /// <summary>직접 연결이 안 되는 상대에게 쓸 중계 경로. 없으면 직접 연결만 쓴다.</summary>
+    public void SetGameplayRelay(IPeerGameplayRelay relay)
+    {
+        if (configured)
+            throw new InvalidOperationException("Set the gameplay relay before configuring the mesh.");
+
+        if (gameplayRelay != null)
+            gameplayRelay.PayloadReceived -= HandleRelayedPayload;
+        gameplayRelay = relay;
+        if (gameplayRelay != null)
+            gameplayRelay.PayloadReceived += HandleRelayedPayload;
     }
 
     public void SetPeerConnectionFactory(Func<ulong, IRealtimePeerConnection> factory)
@@ -154,29 +176,38 @@ public sealed class P2pMeshController : MonoBehaviour
         if (!IsMeshOpen || payload == null)
             return false;
 
-        foreach (P2pConnectionAttempt attempt in attempts.Values)
-        {
-            if (attempt.State != P2pAttemptState.Open || attempt.GameplayChannel == null)
-                return false;
-            attempt.GameplayChannel.Send(payload);
-        }
+        bool sentToAll = true;
+        foreach (ulong peerId in participants)
+            if (peerId != localPeerId)
+                sentToAll &= TrySendGameplayTo(peerId, payload);
 
-        return true;
+        return sentToAll;
     }
 
     public bool TrySendGameplayTo(ulong peerId, byte[] payload)
     {
-        return payload != null
-            && TryGetOpenLink(peerId, out IRealtimeDataChannel channel)
-            && Send(channel, payload);
+        if (payload == null)
+            return false;
+        if (TryGetOpenLink(peerId, out IRealtimeDataChannel channel))
+        {
+            channel.Send(payload);
+            return true;
+        }
+
+        return UsesRelay(peerId) && gameplayRelay.TrySend(peerId, payload);
     }
+
+    /// <summary>이 상대와 지금 데이터를 주고받을 수 있는지(직접 또는 중계).</summary>
+    public bool IsPeerReachable(ulong peerId) => TryGetOpenLink(peerId, out _) || UsesRelay(peerId);
 
     public void Shutdown(string reason)
     {
         ShutdownAttempts(reason);
         configured = false;
+        SetGameplayRelay(null);
         IsMeshOpen = false;
         HasFailedPeer = false;
+        HasRelayedPeer = false;
     }
 
     private void Update()
@@ -231,17 +262,41 @@ public sealed class P2pMeshController : MonoBehaviour
 
     private void RefreshMeshState()
     {
-        HasFailedPeer = failedPeerCreations.Count > 0;
-        List<ulong> openPeers = new List<ulong>();
-        foreach (KeyValuePair<ulong, P2pConnectionAttempt> pair in attempts)
+        bool hasFailedPeer = false;
+        bool hasRelayedPeer = false;
+        List<ulong> reachablePeers = new List<ulong>();
+        foreach (ulong peerId in participants)
         {
-            if (pair.Value.State == P2pAttemptState.Open)
-                openPeers.Add(pair.Key);
-            else if (pair.Value.State == P2pAttemptState.Failed)
-                HasFailedPeer = true;
+            if (peerId == localPeerId)
+                continue;
+
+            if (IsPeerReachable(peerId))
+                reachablePeers.Add(peerId);
+            if (UsesRelay(peerId))
+                hasRelayedPeer = true;
+            else if (HasDirectFailed(peerId))
+                hasFailedPeer = true;
         }
 
-        IsMeshOpen = P2pMeshRequirements.IsOpen(localPeerId, participants, openPeers);
+        HasFailedPeer = hasFailedPeer;
+        HasRelayedPeer = hasRelayedPeer;
+        IsMeshOpen = P2pMeshRequirements.IsOpen(localPeerId, participants, reachablePeers);
+    }
+
+    private bool HasDirectFailed(ulong peerId) => failedPeerCreations.Contains(peerId)
+        || attempts.TryGetValue(peerId, out P2pConnectionAttempt attempt) && attempt.State == P2pAttemptState.Failed;
+
+    private bool UsesRelay(ulong peerId) => gameplayRelay != null && HasDirectFailed(peerId);
+
+    private void HandleRelayedPayload(ulong senderId, byte[] payload)
+    {
+        if (!configured || senderId == localPeerId || !participants.Contains(senderId))
+            return;
+
+        // 상대는 직접 연결이 실패했을 때만 중계로 보낸다. 이쪽이 아직 모르면 답장이 끊긴 채널로 가므로 같이 바꾼다.
+        if (attempts.TryGetValue(senderId, out P2pConnectionAttempt attempt))
+            attempt.Abandon("the peer switched to the relay");
+        GameplayPayloadReceived?.Invoke(senderId, payload);
     }
 
     private void ShutdownAttempts(string reason)
@@ -255,11 +310,5 @@ public sealed class P2pMeshController : MonoBehaviour
     private void OnDestroy()
     {
         Shutdown("destroyed");
-    }
-
-    private static bool Send(IRealtimeDataChannel channel, byte[] payload)
-    {
-        channel.Send(payload);
-        return true;
     }
 }

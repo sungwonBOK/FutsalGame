@@ -51,6 +51,7 @@ public partial class LobbyController : NetworkBehaviour
     private readonly HashSet<ulong> signalingReadyClients = new HashSet<ulong>();
     private bool usesMpsRelaySession;
     private NgoPeerSignalTransport p2pSignalRelay;
+    private NgoGameplayRelay p2pGameplayRelay;
     private P2pMeshController p2pConnections;
     private P2pGameplayTransport p2pGameplayTransport;
     private string p2pRoomId;
@@ -133,7 +134,11 @@ public partial class LobbyController : NetworkBehaviour
         p2pSignalRelay.SignalReceived += HandleP2pSignal;
         p2pSignalRelay.Start();
 
+        p2pGameplayRelay = new NgoGameplayRelay(NetworkManager);
+        p2pGameplayRelay.Start();
+
         p2pConnections = gameObject.AddComponent<P2pMeshController>();
+        p2pConnections.SetGameplayRelay(p2pGameplayRelay);
         p2pConnections.SetIceConfiguration(iceConfiguration, useLanIce);
         p2pConnections.SignalProduced += SendP2pSignal;
         p2pConnections.PeerStateChanged += HandleP2pStateChanged;
@@ -167,6 +172,9 @@ public partial class LobbyController : NetworkBehaviour
             Destroy(p2pConnections);
             p2pConnections = null;
         }
+
+        p2pGameplayRelay?.Stop();
+        p2pGameplayRelay = null;
 
         if (p2pGameplayTransport != null)
         {
@@ -312,7 +320,12 @@ public partial class LobbyController : NetworkBehaviour
 
     private void HandleP2pStateChanged(ulong peerClientId, P2pAttemptState state, P2pDiagnosticEvent message)
     {
-        if (IsServer && (state == P2pAttemptState.Failed || state == P2pAttemptState.Closed))
+        if (state == P2pAttemptState.Failed)
+            Debug.Log($"[P2P] Direct connection to {peerClientId} failed: {message.Operation}, {message.Reason}; relayed={p2pConnections.IsPeerReachable(peerClientId)}", this);
+
+        // 방장 경유로 바뀐 상대는 여전히 준비된 상태다. 먼저 보고한 준비 표시를 지우면 다시 켜지지 않는다.
+        if (IsServer && (state == P2pAttemptState.Failed || state == P2pAttemptState.Closed)
+            && !p2pConnections.IsPeerReachable(peerClientId))
             SetP2pMeshReady(peerClientId, false);
 
         UpdateP2pSessionStatus();
