@@ -11,7 +11,7 @@ internal sealed class ReferencePhoto : IDisposable
 
     public Texture2D Texture { get; private set; }
     /// <summary>휴대폰 사진이 누워 있을 때를 위한 90도 단위 회전.</summary>
-    public int QuarterTurns { get; private set; }
+    public int QuarterTurns { get; set; }
 
     /// <returns>실패한 이유. 성공하거나 취소하면 null.</returns>
     public string Choose()

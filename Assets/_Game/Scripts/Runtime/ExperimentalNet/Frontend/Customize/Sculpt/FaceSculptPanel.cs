@@ -21,23 +21,31 @@ internal sealed class FaceSculptPanel
     private readonly Text symmetryCaption;
     private readonly ReferencePhotoView photoView;
     private readonly Text photoMessage;
-    private readonly Button turnPhoto, removePhoto;
+    private readonly Button turnPhoto, removePhoto, matchPhoto;
+    private readonly Text guide;
+    private readonly Action<Action<string>> matchFace;
 
     public FaceSculptPanel(PregameControls ui, RectTransform root, FaceSculptTool tool, ReferencePhoto photo,
-        AppearancePreviewStage stage, Action clearSculpt)
+        AppearancePreviewStage stage, Action clearSculpt, Action<Action<string>> matchFace)
     {
+        this.matchFace = matchFace;
         this.ui = ui;
         this.root = root;
         this.tool = tool;
         this.photo = photo;
 
-        photoView = ReferencePhotoView.Create(Rect(root, "Photo frame", 20, 20, 400, 460), photo);
-        photoMessage = ui.Label(root, "Photo message", "", 40, 130, 360, 240, 20, alignment: TextAnchor.MiddleCenter);
+        photoView = ReferencePhotoView.Create(Rect(root, "Photo frame", 20, 20, 400, 400), photo);
+        photoMessage = ui.Label(root, "Photo message", "", 40, 100, 360, 240, 20, alignment: TextAnchor.MiddleCenter);
         photoMessage.color = Muted;
         if (WindowsImageDialog.Supported)
             ui.Button(root, "사진 불러오기", 20, 492, 190, 48, ChoosePhoto, size: 20);
         turnPhoto = ui.Button(root, "돌리기", 220, 492, 95, 48, () => { photo.Turn(); ShowPhoto(null); }, size: 18);
         removePhoto = ui.Button(root, "빼기", 325, 492, 95, 48, () => { photo.Dispose(); ShowPhoto(null); }, size: 18);
+        matchPhoto = ui.Button(root, "이 사진으로 얼굴 맞추기", 20, 432, 400, 50, MatchPhoto, true, 21);
+        guide = ui.Label(root, "Guide",
+            "얼굴을 잡고 끌면 그 자리가 따라와요.\n빈 곳을 끌면 돌아가고, 휠로 확대해요.\n코나 턱의 높이는 옆모습에서 끌어 주세요.",
+            444, 344, 352, 130, 19);
+        guide.lineSpacing = 1.15f;
         ShowPhoto(null);
 
         Heading("붓 크기", 16);
@@ -60,10 +68,6 @@ internal sealed class FaceSculptPanel
         View("반측면", 35f, 1, stage);
         View("옆모습", 90f, 2, stage);
 
-        Text guide = ui.Label(root, "Guide",
-            "얼굴을 잡고 끌면 그 자리가 따라와요.\n빈 곳을 끌면 돌아가고, 휠로 확대해요.\n코나 턱의 높이는 옆모습에서 끌어 주세요.",
-            444, 344, 352, 130, 19);
-        guide.lineSpacing = 1.15f;
         ui.Button(root, "빚은 모양 지우기", 444, 492, 352, 48, () => clearSculpt(), size: 20);
     }
 
@@ -94,11 +98,23 @@ internal sealed class FaceSculptPanel
 
     private void ChoosePhoto() => ShowPhoto(photo.Choose());
 
+    private void MatchPhoto()
+    {
+        matchPhoto.interactable = false;
+        guide.text = "사진에서 얼굴을 찾고 있어요…";
+        matchFace(result =>
+        {
+            guide.text = result;
+            ShowPhoto(null);
+        });
+    }
+
     private void ShowPhoto(string problem)
     {
         photoView.Show();
         bool has = photo.Texture != null;
         turnPhoto.interactable = removePhoto.interactable = has;
+        matchPhoto.interactable = has && PhotoFaceMatcher.Supported;
         photoMessage.gameObject.SetActive(!has || problem != null);
         photoMessage.text = problem ?? (WindowsImageDialog.Supported
             ? "보면서 맞출 사진을 불러올 수 있어요.\n\n사진은 이 PC에서만 보이고,\n저장하거나 다른 사람에게 보내지 않아요.\n친구 사진은 허락을 받고 써 주세요."

@@ -5,6 +5,8 @@
 import sys, numpy as np
 from PIL import Image
 from scipy import ndimage as nd
+from scipy.spatial import cKDTree
+from scipy.interpolate import PchipInterpolator
 from mesh_export import load
 S, C = sys.argv[1], sys.argv[2]
 OUT = C + '/Appearance/Hair/'
@@ -107,7 +109,7 @@ th = np.radians(np.linspace(82, 278, 90)); yy = np.linspace(1.755, 1.535, 40)
 def curtain(off):
     g = []
     for i, y in enumerate(yy):
-        f = i / 39; rx = np.interp(y, [1.535, 1.60, 1.70, 1.755], [.074, .083, .086, .066]) + off; rz = np.interp(y, [1.535, 1.60, 1.70, 1.755], [.082, .098, .108, .085]) + off
+        f = i / 39; rx = PchipInterpolator([1.535, 1.60, 1.66, 1.70, 1.755], [.076, .087, .0935, .090, .066])(y) + off; rz = np.interp(y, [1.535, 1.60, 1.70, 1.755], [.082, .098, .108, .085]) + off
         w = .0022 * np.cos(th * 34 + 2 * np.sin(f * 5)) * min(1, f * 3)
         yb = y - (.012 * np.cos(th * 9) * f)
         g.append(np.c_[(rx + w) * np.sin(th), yb, -.012 + (rz + w) * np.cos(th)])
@@ -138,6 +140,76 @@ for i in roots:
         path.append(p)
     tubes.append(tube(path, np.array([.0052, .0056, .0055, .0054, .0053, .0051, .0048, .004, .0012])))
 styles['Locs'] = join(shell(rim() * .004), *tubes)
+
+# ---- 앞머리, 뒷머리, 가닥을 조합한 스타일 ----
+turn = np.degrees(np.arctan2(abs(X), P[:, 2] - .005))   # 0=정면, 90=옆, 180=뒤
+face = a[:, :3][(a[:, 2] > .02) & (a[:, 1] > 1.60) & (a[:, 1] < 1.80)]
+def on_face(x, y):
+    """정면에서 본 (x, y) 자리의 피부 깊이 z."""
+    d, i = cKDTree(face[:, :2]).query(np.c_[x, y], k=6); w = 1 / (d + 1e-4)
+    return (face[i, 2] * w).sum(1) / w.sum(1)
+def fringe(V, F, drop, band, lift, wide=62):
+    """이마 경계 근처의 껍질을 이마를 따라 drop(m)만큼 내린다. V는 shell()을 자르기 전 정점 순서여야 한다."""
+    w = ss(band, 0, D) * ss(wide + 14, wide - 8, turn)
+    y = V[:, 1] - drop * w; z = on_face(V[:, 0], y) + lift * ss(-.004, .012, D) + .0012
+    return np.c_[V[:, 0], y, V[:, 2] * (1 - w) + np.maximum(z, V[:, 2] * (1 - w) + z * w) * w], F
+def full(h, lean=None): V = P + Nn * h[:, None]; return (V if lean is None else V + lean), T
+def drape(top_y, low_y, t0, t1, off=0., wave=.0022, ragged=.012, waves=34):
+    """귀 옆이나 뒤로 떨어지는 두께 있는 머리 한 장."""
+    th = np.radians(np.linspace(t0, t1, 90)); ys = np.linspace(top_y, low_y, 40); L = []
+    for o in (off, off - .012):
+        for i, y in enumerate(ys):
+            f = i / 39; k = [1.535, 1.60, 1.66, 1.70, 1.755]
+            rx = PchipInterpolator(k, [.077, .087, .0935, .090, .066])(y) + o; rz = PchipInterpolator(k, [.084, .097, .107, .110, .085])(y) + o
+            tuck = .016 * ss(.30, 0, f)
+            r = -tuck + wave * np.cos(th * waves + 2 * np.sin(f * 5)) * min(1, f * 3)
+            L.append(np.c_[(rx + r) * np.sin(th), y - ragged * np.cos(th * 9) * f, -.012 + (rz + r) * np.cos(th)])
+    V = np.vstack(L); n = 90; m = 40; F = []
+    for i in range(m - 1):
+        for j in range(n - 1): q = i * n + j; F += [[q, q + 1, q + n], [q + 1, q + n + 1, q + n]]
+    F = np.array(F)
+    if (normals(V, F)[:m * n] * (V[:m * n] - MID)).sum() < 0: F = F[:, ::-1]
+    rim_ = [(m - 1) * n + j for j in range(n)]; B = []
+    for line in (rim_, [i * n for i in range(m)], [i * n + n - 1 for i in range(m)]):
+        for p, q in zip(line[:-1], line[1:]):
+            B += [[p, q, p + m * n], [q, q + m * n, p + m * n], [q, p, p + m * n], [q + m * n, q, p + m * n]]
+    return join((V, np.vstack([F, F[:, ::-1] + m * n])), (V.copy(), np.array(B)))
+def strand(p, v, length, r, pull=.30, steps=8, body=(.083, .108, .110), bump=0):
+    """p에서 v 방향으로 나와 중력으로 떨어지고 머리를 뚫지 않는 가닥."""
+    path = [p]
+    for q in range(steps):
+        v = v * .72 + np.array([0, -1., 0]) * pull; p = p + v / np.linalg.norm(v) * length / steps
+        e = (p - MID) / body; l = np.linalg.norm(e)
+        if l < 1: p = MID + e / l * body
+        path.append(p)
+    taper = np.r_[np.ones(steps - 1), .8, .25]
+    if bump: taper = taper * (1 + bump * np.cos(np.arange(steps + 1) * np.pi))
+    return tube(path, r * taper)
+def spread(mask, gap):
+    c = np.where(mask)[0]; rng.shuffle(c); out = []
+    for i in c:
+        if all(np.linalg.norm(P[i] - P[j]) > gap for j in out): out.append(i)
+    return out
+chop = lambda x, w: np.clip(.5 + .35 * np.cos(x * 2 * np.pi / w + 5 * clump(P)) + .5 * curl(P), 0, 1)
+messy = rim() * top * (.0045 * clump(P) + .0025 * curl(P))
+styles['Crop'] = fringe(*full(rim(.01) * (.0025 + .013 * top) + messy), .020 + .010 * chop(X, .017), .030, .006)
+styles['SoftMohawk'] = shell(rim(.01) * np.maximum(.0025, .0028 + top * np.clip(1 - (abs(X) / .046) ** 2.2, 0, 1) * (.018 + .014 * front) + messy + top * groove(X, .009, .0012)), lean=(rim() * top * front)[:, None] * (UP * .004))
+styles['Fringe'] = fringe(*full(rim(.012) * (.010 + .010 * top) + rim() * groove(np.arctan2(X, Z + .03) * .1 + .004 * clump(P), .0085, .0012)), .043 + .008 * chop(X, .014), .045, .009)
+split = ss(.002, .040, abs(X))
+styles['Curtains'] = fringe(*full(rim(.012) * (.010 + .012 * top) * (.55 + .45 * ss(0, .010, abs(X))) + rim() * groove(np.arctan2(X, Z + .05) * .1, .0085, .0013)), .004 + .060 * split ** 1.3 + .004 * chop(X, .012), .050, .011, 74)
+styles['Wavy'] = join(fringe(*full(rim(.012) * (.015 + .007 * top + .0030 * np.cos(Y * 2 * np.pi / .026 + 3 * clump(P)))), .004 + .040 * split, .045, .011, 74), drape(1.752, 1.592, 86, 274, .001, .0026, .008, 20))
+styles['Mullet'] = join(fringe(*full(rim(.01) * (.004 + .015 * top) + messy), .014 + .010 * chop(X, .018), .026, .006), drape(1.715, 1.550, 112, 248, -.0065, .0022, .010, 40))
+styles['CurlyMid'] = shell(rim(.014) * (.020 + .008 * top + .012 * curl(P) + .005 * clump(P)))
+flat = ss(1.728, 1.748, Y) * ss(-.002, .009, D)
+styles['HighTop'] = shell(np.full(len(P), .0015) * (flat > .02), lean=np.c_[X * .06 * flat, (1.824 - Y) * flat + .0025 * curl(P) * flat, (P[:, 2] + .012) * .04 * flat])
+styles['Twists'] = join(shell(rim() * (.003 + .003 * top)), *[strand(P[i] - Nn[i] * .003, Nn[i] + np.array([rng.normal(0, .35), .35, rng.normal(0, .35)]), .034 + .012 * rng.random(), .0043, .12, 6, bump=.16) for i in spread((top > .42) & (D > .006), .0100)])
+nape = spread((turn > 105) & (D > .004) & (D < .018), .0125)
+styles['BraidsBack'] = join(styles['Cornrows'], *[strand(P[i] - Nn[i] * .002, Nn[i] * .5 + BACK * .6, .115 + .02 * rng.random(), .0052, .45, 16, bump=.17) for i in nape])
+knot = np.array([0, 1.735, -.118])
+tail = [strand(knot + [.010 * np.cos(q), .010 * np.sin(q), 0], np.array([.16 * np.cos(q), .25 + .2 * np.sin(q), -1.]), .165 + .02 * rng.random(), .0085, .62, 12, (.083, .120, .112)) for q in np.linspace(0, 2 * np.pi, 11)[:-1]]
+styles['Ponytail'] = join(styles['SlickBack'], sphere(knot, .015, 16), *tail)
+over = ss(1.715, 1.735, Y)
+styles['TopKnot'] = join(shell(rim(.012) * over * (.007 + .005 * top + groove(np.arctan2(X, Z + .05) * .1, .0068, .0012))), sphere(np.array([0, 1.805, -.050]), .026))
 
 for name, (V, F) in styles.items():
     n = normals(V, F); V = V - HEAD; r = V + HEAD - MID

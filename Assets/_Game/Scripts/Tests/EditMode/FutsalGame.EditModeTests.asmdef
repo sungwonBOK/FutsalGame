@@ -3,6 +3,7 @@
   "rootNamespace": "",
   "references": [
     "FutsalGame.Runtime",
+    "Unity.InferenceEngine",
     "Unity.InputSystem",
     "Unity.InputSystem.TestFramework",
     "Unity.WebRTC"

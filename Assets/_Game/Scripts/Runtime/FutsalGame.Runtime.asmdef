@@ -6,6 +6,7 @@
     "Unity.Cinemachine",
     "Unity.Netcode.Runtime",
     "Unity.Collections",
+    "Unity.InferenceEngine",
     "Unity.Services.Core",
     "Unity.Services.Core.Environments",
     "Unity.Services.Authentication",

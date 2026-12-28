@@ -1,4 +1,5 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.UI;
@@ -71,6 +72,7 @@ internal sealed class AppearanceScreen : MonoBehaviour
     private AppearanceEditSession editSession;
     private FaceSculptTool sculptTool;
     private readonly ReferencePhoto photo = new ReferencePhoto();
+    private readonly PhotoFaceMatcher photoMatcher = new PhotoFaceMatcher();
     private RectTransform brushRing;
     private Vector2? pointer;
     private Text previewHint;
@@ -198,6 +200,7 @@ internal sealed class AppearanceScreen : MonoBehaviour
         previewStage?.Dispose();
         previewStage = null;
         photo.Dispose();
+        photoMatcher.Dispose();
     }
 
     private void ShowTab(CustomizeTab next)
@@ -225,7 +228,8 @@ internal sealed class AppearanceScreen : MonoBehaviour
         switch (tab)
         {
             case CustomizeTab.Sculpt:
-                _ = new FaceSculptPanel(ui, tabRoot, sculptTool, photo, previewStage, ClearSculpt);
+                _ = new FaceSculptPanel(ui, tabRoot, sculptTool, photo, previewStage, ClearSculpt,
+                    finished => StartCoroutine(MatchPhoto(finished)));
                 break;
             case CustomizeTab.Examples: BuildExamplesTab(); break;
             case CustomizeTab.Hair: BuildHairTab(); break;
@@ -246,6 +250,33 @@ internal sealed class AppearanceScreen : MonoBehaviour
     {
         editSession.Edit(null, appearance => appearance.Sculpt.Clear());
         ShowEdited();
+    }
+
+    /// <summary>계산하는 동안 화면이 잠깐 멈추므로 안내 글이 먼저 보이게 한 프레임 기다린다.</summary>
+    private IEnumerator MatchPhoto(Action<string> finished)
+    {
+        yield return null;
+        yield return null;
+        if (photo.Texture == null)
+        {
+            finished("사진을 먼저 불러와 주세요.");
+            yield break;
+        }
+
+        int turns = photo.QuarterTurns;
+        CharacterAppearance matched = photoMatcher.Match(photo.Texture, editSession.Current, ref turns);
+        if (matched != null)
+        {
+            photo.QuarterTurns = turns;
+            editSession.Replace(null, matched);
+            previewStage.LookFrom(0f);
+            ShowEdited();
+        }
+        // 기다리는 사이 다른 탭으로 옮겼으면 안내 글이 이미 사라졌다.
+        if (tab == CustomizeTab.Sculpt)
+            finished(matched != null
+                ? "사진과 비슷하게 맞췄어요.\n이제 끌어서 다듬어 주세요.\n되돌리기를 누르면 전 얼굴로 돌아가요."
+                : "얼굴을 찾지 못했어요.\n얼굴이 크고 밝게 나온\n정면 사진을 써 주세요.");
     }
 
     private void BuildExamplesTab()
@@ -331,11 +362,11 @@ internal sealed class AppearanceScreen : MonoBehaviour
 
     private void BuildHairTab()
     {
-        BuildStyles("머리", AppearanceChoice.HairStyle, AppearanceOptions.HairStyles, 8, 5);
-        BuildSwatches("머리 색", AppearanceChoice.HairColor, AppearanceOptions.HairColors, 186);
-        BuildStyles("수염", AppearanceChoice.BeardStyle, AppearanceOptions.BeardStyles, 268, 5);
-        BuildSwatches("수염 색", AppearanceChoice.BeardColor, AppearanceOptions.HairColors, 398);
-        BuildStyles("눈썹", AppearanceChoice.BrowStyle, AppearanceOptions.BrowStyles, 476, 5);
+        BuildStyles("머리", AppearanceChoice.HairStyle, AppearanceOptions.HairStyles, 4, 7);
+        BuildSwatches("머리 색", AppearanceChoice.HairColor, AppearanceOptions.HairColors, 228);
+        BuildStyles("수염", AppearanceChoice.BeardStyle, AppearanceOptions.BeardStyles, 306, 7);
+        BuildSwatches("수염 색", AppearanceChoice.BeardColor, AppearanceOptions.HairColors, 392);
+        BuildStyles("눈썹", AppearanceChoice.BrowStyle, AppearanceOptions.BrowStyles, 470, 5);
     }
 
     private void BuildColorsTab()
@@ -360,11 +391,13 @@ internal sealed class AppearanceScreen : MonoBehaviour
     private void BuildStyles(string title, AppearanceChoice choice, string[] names, float y, int columns)
     {
         ui.Label(tabRoot, title, title, 28, y, 400, 34, 20, true).color = Muted;
+        float step = 770f / columns;
         var captions = new List<Text>();
         for (int i = 0; i < names.Length; i++)
         {
             int index = i;
-            Button button = ui.Button(tabRoot, names[i], 28 + i % columns * 154, y + 34 + i / columns * 46, 147, 40, () =>
+            Button button = ui.Button(tabRoot, names[i], 28 + i % columns * step, y + 34 + i / columns * 46,
+                step - 7, 40, () =>
             {
                 Choose(choice, index);
                 Mark(captions, index);

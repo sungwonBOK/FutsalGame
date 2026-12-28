@@ -29,7 +29,8 @@ public static class AppearanceOptions
     public static readonly string[] HairStyles =
     {
         "민머리", "반삭", "짧은 머리", "가르마", "올림 머리", "뒤로 넘김", "모히칸", "아프로", "곱슬 윗머리",
-        "콘로우", "드레드", "묶은 머리", "긴 머리"
+        "콘로우", "드레드", "묶은 머리", "긴 머리", "크롭", "소프트 모히칸", "내린 앞머리", "커튼 머리", "웨이브",
+        "멀릿", "중간 곱슬", "하이탑", "트위스트", "땋은 머리", "포니테일", "탑노트"
     };
 
     public static readonly string[] BrowStyles = { "자연스럽게", "두껍게", "얇게", "일자" };

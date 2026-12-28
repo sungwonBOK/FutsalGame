@@ -170,11 +170,15 @@ public sealed class AppearancePreviewStage : IDisposable
 
     public void Dispose()
     {
-        camera.targetTexture = null;
+        // 플레이를 멈출 때는 카메라와 무대가 이미 사라졌을 수 있다.
+        if (camera != null)
+            camera.targetTexture = null;
         while (captures.Count > 0)
             ReleaseCapture(captures[0]);
         texture.Release();
         UnityEngine.Object.Destroy(texture);
+        if (root == null)
+            return;
         root.SetActive(false); // Destroy는 프레임 끝에 처리되므로, 그 사이 다른 미리보기에 찍히지 않게 먼저 숨긴다.
         UnityEngine.Object.Destroy(root);
     }

@@ -18,7 +18,9 @@ public static class AppearanceAssetBuilder
     // AppearanceOptions.HairStyles와 같은 순서. null은 메시 없이 두피만 칠하는 스타일이다.
     private static readonly string[] HairMeshes =
     {
-        null, null, "Crew", "SidePart", "Quiff", "SlickBack", "Mohawk", "Afro", "CurlyTop", "Cornrows", "Locs", "Bun", "Long"
+        null, null, "Crew", "SidePart", "Quiff", "SlickBack", "Mohawk", "Afro", "CurlyTop", "Cornrows", "Locs", "Bun", "Long",
+        "Crop", "SoftMohawk", "Fringe", "Curtains", "Wavy", "Mullet", "CurlyMid", "HighTop",
+        "Twists", "BraidsBack", "Ponytail", "TopKnot"
     };
 
     [MenuItem("Tools/Futsal/Appearance/Build Assets")]
