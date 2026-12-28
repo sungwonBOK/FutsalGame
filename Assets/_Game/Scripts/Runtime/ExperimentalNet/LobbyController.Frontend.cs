@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.Threading.Tasks;
 using Unity.Netcode;
 using Unity.Netcode.Transports.UTP;
+using Unity.Networking.Transport;
+using Unity.Networking.Transport.Relay;
 using Unity.Services.Multiplayer;
 using UnityEngine;
 using UnityEngine.SceneManagement;
@@ -11,6 +13,9 @@ public partial class LobbyController
 {
     private const double RoomConnectTimeout = 20;
     private const int QuickMatchJoinAttempts = 3;
+    // 씬을 다시 불러와도 UDP가 막힌 네트워크라는 사실을 기억한다.
+    private static readonly RelayRoutePolicy RelayRoute =
+        new RelayRoutePolicy(Environment.GetEnvironmentVariable("FUTSAL_RELAY_PROTOCOL"));
     private PregameMenu menu;
     private MpsSessionRoomService roomService;
     private MpsRoomDefinition activeRoom;
@@ -293,12 +298,6 @@ public partial class LobbyController
     private bool IsGameplayConnectionReady() => p2pConnections?.IsMeshOpen == true
         && p2pParticipantClientIds.Count == ConnectedPlayers && AreAllP2pParticipantsMeshReady();
 
-    /// <summary>
-    /// Relay WebSocket은 화면이 멈춘 동안 쌓인 패킷이 이 큐를 넘치면 로그 없이 연결을 닫는다.
-    /// 기본값 128은 방장이 1초 안팎만 멈춰도 넘칠 수 있어 넉넉하게 잡는다.
-    /// </summary>
-    private const int OnlinePacketQueueSize = 4096;
-
     private async Task<bool> EnterOnlineRoomAsync(Func<Task<MpsRoomDefinition>> enter, string pendingMessage, bool joiningByCode = false)
     {
         if (roomBusy || IsInRoom || practiceStarted)
@@ -314,18 +313,18 @@ public partial class LobbyController
             if (roomService?.ActiveSession != null)
                 await ReleaseRoomAsync();
 
-            NetworkManager network = NetworkManager.Singleton;
-            if (network == null || network.IsListening || network.ShutdownInProgress
-                || !(network.NetworkConfig.NetworkTransport is UnityTransport transport))
-                throw new InvalidOperationException("이전 연결을 정리하는 중입니다. 잠시 후 다시 시도해 주세요.");
-
-            NetworkConnectionReporter.Instance?.Clear();
-            usesMpsRelaySession = true;
-            transport.UseWebSockets = true;
-            transport.MaxPacketQueueSize = OnlinePacketQueueSize;
-            MpsRoomDefinition joined = await enter();
-            roomStatus = "방에 연결하는 중입니다…";
-            await WaitForRoomConnectionAsync(network);
+            MpsRoomDefinition joined;
+            try
+            {
+                joined = await ConnectToRoomAsync(enter);
+            }
+            catch (Exception error) when (RelayRoute.TryFallBack(IsRelayConnectionFailure(error)))
+            {
+                Debug.LogWarning($"[Relay] UDP connection failed, retrying over WebSocket: {error.Message}");
+                await ReleaseRoomAsync();
+                roomStatus = "다른 방식으로 다시 연결하는 중입니다…";
+                joined = await ConnectToRoomAsync(enter);
+            }
 
             activeRoom = joined;
             p2pRoomId = joined.Id;
@@ -337,6 +336,8 @@ public partial class LobbyController
         }
         catch (Exception error)
         {
+            if (IsRelayConnectionFailure(error))
+                RelayRoute.ReportFailure();
             try
             {
                 await ReleaseRoomAsync();
@@ -354,18 +355,50 @@ public partial class LobbyController
         }
     }
 
-    private async Task WaitForRoomConnectionAsync(NetworkManager network)
+    /// <summary>지금 정해진 Relay 방식으로 방에 한 번 들어가 본다.</summary>
+    private async Task<MpsRoomDefinition> ConnectToRoomAsync(Func<Task<MpsRoomDefinition>> enter)
+    {
+        NetworkManager network = NetworkManager.Singleton;
+        if (network == null || network.IsListening || network.ShutdownInProgress
+            || !(network.NetworkConfig.NetworkTransport is UnityTransport transport))
+            throw new InvalidOperationException("이전 연결을 정리하는 중입니다. 잠시 후 다시 시도해 주세요.");
+
+        NetworkConnectionReporter.Instance?.Clear();
+        usesMpsRelaySession = true;
+        GetRoomService().UseWebSocketRelay = RelayRoute.UseWebSocket;
+        transport.UseWebSockets = RelayRoute.UseWebSocket;
+        transport.MaxConnectAttempts = RelayRoute.ConnectAttempts;
+        transport.MaxPacketQueueSize = RelayRoutePolicy.PacketQueueSize;
+
+        MpsRoomDefinition joined = await enter();
+        roomStatus = "방에 연결하는 중입니다…";
+        await WaitForRoomConnectionAsync(network, transport);
+        Debug.Log($"[Relay] Connected over {(RelayRoute.UseWebSocket ? "WSS" : "DTLS")}.");
+        return joined;
+    }
+
+    private static bool IsRelayConnectionFailure(Exception error) => error is TimeoutException
+        || error is SessionException { Error: SessionError.NetworkManagerStartFailed };
+
+    private async Task WaitForRoomConnectionAsync(NetworkManager network, UnityTransport transport)
     {
         double deadline = Time.realtimeSinceStartupAsDouble + RoomConnectTimeout;
         while (this != null && network != null && network.IsListening && !network.ShutdownInProgress
                && Time.realtimeSinceStartupAsDouble < deadline)
         {
-            if (IsSpawned && (IsServer || network.IsConnectedClient))
+            // 방장은 Relay에 닿지 않아도 NGO가 시작되므로 Relay 연결까지 확인한다.
+            if (IsSpawned && (IsServer ? IsRelayEstablished(transport) : network.IsConnectedClient))
                 return;
             await Task.Yield();
         }
 
         throw new TimeoutException("방에 연결하지 못했습니다. 인터넷 연결을 확인하고 다시 시도해 주세요.");
+    }
+
+    private static bool IsRelayEstablished(UnityTransport transport)
+    {
+        NetworkDriver driver = transport.GetNetworkDriver();
+        return driver.IsCreated && driver.GetRelayConnectionStatus() == RelayConnectionStatus.Established;
     }
 
     private async Task CloseDisconnectedRoomAsync()
@@ -486,6 +519,7 @@ public partial class LobbyController
         usesMpsRelaySession = false;
         transport.UseWebSockets = false;
         transport.MaxPacketQueueSize = UnityTransport.InitialMaxPacketQueueSize;
+        transport.MaxConnectAttempts = NetworkParameterConstants.MaxConnectAttempts;
         transport.SetConnectionData(host ? "127.0.0.1" : ipAddress.Trim(), port, "0.0.0.0");
         bool started = host ? network.StartHost() : network.StartClient();
         roomStatus = started ? "Connecting…" : "Could not start the LAN connection.";

@@ -11,6 +11,9 @@ public sealed class MpsSessionRoomService : IRoomService
     private readonly string buildKey;
     public ISession ActiveSession { get; private set; }
 
+    /// <summary>다음에 만들거나 들어갈 방에서 Relay에 WebSocket으로 연결할지. 이 플레이어에게만 적용된다.</summary>
+    public bool UseWebSocketRelay { get; set; }
+
     public MpsSessionRoomService(string buildKey)
     {
         if (string.IsNullOrWhiteSpace(buildKey))
@@ -174,8 +177,10 @@ public sealed class MpsSessionRoomService : IRoomService
         return MpsRoomDefinition.ForRemote(session.Id, session.Name, session.MaxPlayers, session.PlayerCount, session.IsPrivate, remoteBuild);
     }
 
-    private static JoinSessionOptions JoinOptions() => new JoinSessionOptions().WithNetworkOptions(ControlConnectionOptions());
+    private JoinSessionOptions JoinOptions() => new JoinSessionOptions().WithNetworkOptions(ControlConnectionOptions());
 
-    // The room and signaling connection stays reachable on networks that block peer UDP.
-    private static NetworkOptions ControlConnectionOptions() => new NetworkOptions { RelayProtocol = RelayProtocol.WSS };
+    private NetworkOptions ControlConnectionOptions() => new NetworkOptions
+    {
+        RelayProtocol = UseWebSocketRelay ? RelayProtocol.WSS : RelayProtocol.DTLS
+    };
 }
