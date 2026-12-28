@@ -8,7 +8,7 @@ using static PregameControls;
 
 public sealed partial class PregameMenu : MonoBehaviour
 {
-    private enum Page { Main, Online, Create, Code, Room, Settings, LegacyLan }
+    private enum Page { Main, Online, Create, Code, Room, Settings, LegacyLan, Customize }
 
     private const float Width = 1600;
     private const float Height = 900;
@@ -178,6 +178,7 @@ public sealed partial class PregameMenu : MonoBehaviour
         {
             case Page.Online:
             case Page.Settings:
+            case Page.Customize:
                 ShowMain();
                 break;
             case Page.Create:
@@ -226,6 +227,7 @@ public sealed partial class PregameMenu : MonoBehaviour
             case Page.Code: BuildCode(); break;
             case Page.Room: BuildRoom(); break;
             case Page.Settings: BuildSettings(); break;
+            case Page.Customize: firstControl = AppearanceScreen.Open(pageRoot, ui, ShowMain); break;
         }
 
         if (firstControl != null)
@@ -263,13 +265,14 @@ public sealed partial class PregameMenu : MonoBehaviour
             Show(Page.Online);
             _ = lobby.FindOnlineRoomsAsync();
         }, true, 37);
-        ui.Button(pageRoot, "PRACTICE", 71, 566, 435, 74, () =>
+        ui.Button(pageRoot, "내 선수", 71, 562, 440, 68, () => Show(Page.Customize), size: 30);
+        ui.Button(pageRoot, "PRACTICE", 71, 641, 412, 62, () =>
         {
             lobby.StartPractice();
             practice = true;
             SetOverlayVisible(false);
-        }, size: 32);
-        ui.Button(pageRoot, "SETTINGS", 71, 655, 401, 74, () => Show(Page.Settings), size: 32);
+        }, size: 28);
+        ui.Button(pageRoot, "SETTINGS", 71, 714, 384, 56, () => Show(Page.Settings), size: 26);
         bool hasLan = openLan != null && (Debug.isDebugBuild || Application.isEditor);
         if (hasLan)
             ui.Button(pageRoot, "LAN TEST", 71, 780, 183, 46, () => Show(Page.LegacyLan), size: 19);

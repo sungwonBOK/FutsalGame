@@ -1730,7 +1730,7 @@ SkinnedMeshRenderer:
   - {fileID: -2975940570692757597, guid: dfd79ec419ef0b943bfe18b53c378f0c, type: 3}
   - {fileID: -6276846335709149076, guid: dfd79ec419ef0b943bfe18b53c378f0c, type: 3}
   - {fileID: 6162698431622310630, guid: dfd79ec419ef0b943bfe18b53c378f0c, type: 3}
-  - {fileID: -1804778149349773678, guid: dfd79ec419ef0b943bfe18b53c378f0c, type: 3}
+  - {fileID: 2100000, guid: 8503d4ef9c3586c41b547840eb53dc02, type: 2}
   - {fileID: -3456743610082297031, guid: dfd79ec419ef0b943bfe18b53c378f0c, type: 3}
   - {fileID: -8446622534684929360, guid: dfd79ec419ef0b943bfe18b53c378f0c, type: 3}
   - {fileID: -8144348459462632454, guid: dfd79ec419ef0b943bfe18b53c378f0c, type: 3}
@@ -2560,6 +2560,7 @@ GameObject:
   - component: {fileID: 2990081490342348920}
   - component: {fileID: 6938804683147223293}
   - component: {fileID: 1007824773564294909}
+  - component: {fileID: 2811115749562580722}
   m_Layer: 0
   m_Name: NetPlayer
   m_TagString: Untagged
@@ -2935,6 +2936,19 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: FutsalGame.Runtime::PowerGauge
   config: {fileID: 11400000, guid: af4b222b2ae8bdf489b753f9577f7448, type: 2}
+--- !u!114 &2811115749562580722
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3329367792369302264}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 05daf6908ac4cd242bb6f9f8a081ff83, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: FutsalGame.Runtime::NetworkPlayerAppearance
+  ShowTopMostFoldoutHeaderGroup: 1
 --- !u!1 &3392525434865351877
 GameObject:
   m_ObjectHideFlags: 0
@@ -2945,6 +2959,7 @@ GameObject:
   m_Component:
   - component: {fileID: 8156124440370758194}
   - component: {fileID: 2805715854115135992}
+  - component: {fileID: 1392368674470541384}
   m_Layer: 0
   m_Name: Model
   m_TagString: Untagged
@@ -2990,6 +3005,23 @@ Animator:
   m_AllowConstantClipSamplingOptimization: 1
   m_KeepAnimatorStateOnDisable: 0
   m_WriteDefaultValuesOnDisable: 0
+--- !u!114 &1392368674470541384
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3392525434865351877}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: f810d838a0f3acb4986f212f1a9ebffc, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: FutsalGame.Runtime::CharacterAppearanceView
+  assets: {fileID: 11400000, guid: ea7318ab693488e4588cc6ef00236ca3, type: 2}
+  body: {fileID: 7243491488962875507}
+  skin: {fileID: 4495814891771997974}
+  shirt: {fileID: 7052960479484751544}
+  shoes: {fileID: 5014973967711554184}
 --- !u!1 &3512066522389198104
 GameObject:
   m_ObjectHideFlags: 0
@@ -6493,8 +6525,8 @@ SkinnedMeshRenderer:
   m_RenderingLayerMask: 1
   m_RendererPriority: 0
   m_Materials:
-  - {fileID: -3509080000778881128, guid: dfd79ec419ef0b943bfe18b53c378f0c, type: 3}
-  - {fileID: -1804778149349773678, guid: dfd79ec419ef0b943bfe18b53c378f0c, type: 3}
+  - {fileID: 2100000, guid: ab74e4dffbd879e4f9d2481e49accf72, type: 2}
+  - {fileID: 2100000, guid: 8503d4ef9c3586c41b547840eb53dc02, type: 2}
   m_StaticBatchInfo:
     firstSubMesh: 0
     subMeshCount: 0

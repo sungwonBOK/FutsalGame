@@ -1,0 +1,335 @@
+using System;
+using System.Collections.Generic;
+using UnityEngine;
+using UnityEngine.UI;
+using static PregameControls;
+
+/// <summary>
+/// 커스터마이징 화면. 얼굴과 체형을 먼저 고르고(START), 원하는 탭에서만 세부를 조절한다.
+/// 1600x900 페이지 하나를 통째로 그리며, 페이지가 사라지면 미리보기도 함께 정리한다.
+/// </summary>
+internal sealed class AppearanceScreen : MonoBehaviour
+{
+    private enum CustomizeTab { Start, Face, Eyes, Nose, Mouth, Hair, Colors, Body }
+
+    private static readonly (AppearanceSlider slider, string label)[][] TabSliders =
+    {
+        Array.Empty<(AppearanceSlider, string)>(),
+        new[]
+        {
+            (AppearanceSlider.HeadWidth, "얼굴 너비"), (AppearanceSlider.HeadLength, "얼굴 길이"),
+            (AppearanceSlider.Cheekbones, "광대"), (AppearanceSlider.CheekFullness, "볼살"),
+            (AppearanceSlider.JawWidth, "턱 너비"), (AppearanceSlider.JawHeight, "턱 각도"),
+            (AppearanceSlider.ChinLength, "턱끝 길이"), (AppearanceSlider.ChinWidth, "턱끝 너비"),
+            (AppearanceSlider.ChinForward, "턱끝 돌출"), (AppearanceSlider.EarSize, "귀 크기"),
+            (AppearanceSlider.EarAngle, "귀 벌어짐")
+        },
+        new[]
+        {
+            (AppearanceSlider.EyeSize, "눈 크기"), (AppearanceSlider.EyeSpacing, "눈 사이"),
+            (AppearanceSlider.EyeHeight, "눈 높이"), (AppearanceSlider.EyeTilt, "눈꼬리"),
+            (AppearanceSlider.EyeOpen, "눈 뜨기"), (AppearanceSlider.BrowHeight, "눈썹 높이"),
+            (AppearanceSlider.BrowTilt, "눈썹 기울기"), (AppearanceSlider.BrowDepth, "눈썹뼈 돌출")
+        },
+        new[]
+        {
+            (AppearanceSlider.NoseWidth, "코 너비"), (AppearanceSlider.NoseLength, "코 길이"),
+            (AppearanceSlider.NoseProjection, "코 높이"), (AppearanceSlider.BridgeHeight, "콧대 높이"),
+            (AppearanceSlider.BridgeWidth, "콧대 너비"), (AppearanceSlider.NoseTip, "코끝 각도"),
+            (AppearanceSlider.NostrilSize, "콧볼 크기")
+        },
+        new[]
+        {
+            (AppearanceSlider.MouthWidth, "입 너비"), (AppearanceSlider.MouthHeight, "입 위치"),
+            (AppearanceSlider.UpperLip, "윗입술"), (AppearanceSlider.LowerLip, "아랫입술"),
+            (AppearanceSlider.MouthCorners, "입꼬리"), (AppearanceSlider.LipForward, "입 돌출")
+        },
+        Array.Empty<(AppearanceSlider, string)>(),
+        Array.Empty<(AppearanceSlider, string)>(),
+        new[]
+        {
+            (AppearanceSlider.BodyHeight, "키"), (AppearanceSlider.BodyBuild, "체격"),
+            (AppearanceSlider.ShoulderWidth, "어깨"), (AppearanceSlider.ChestSize, "가슴"),
+            (AppearanceSlider.WaistSize, "허리"), (AppearanceSlider.ArmThickness, "팔"),
+            (AppearanceSlider.LegThickness, "다리"), (AppearanceSlider.NeckThickness, "목"),
+            (AppearanceSlider.HeadSize, "머리 크기")
+        }
+    };
+
+    private const float PanelWidth = 800;
+
+    private PregameControls ui;
+    private RectTransform pageRoot;
+    private AppearancePreviewStage previewStage;
+    private AppearanceEditSession editSession;
+    private RectTransform tabRoot;
+    private Button[] tabButtons;
+    private Button undoButton;
+    private Text saveCaption;
+    private CustomizeTab tab;
+    private Texture[] facePictures;
+    private readonly List<Texture> bodyPictures = new List<Texture>();
+
+    /// <summary>페이지에 화면을 그리고 처음 선택할 버튼을 돌려준다.</summary>
+    public static Selectable Open(RectTransform pageRoot, PregameControls ui, Action onClose)
+    {
+        var screen = pageRoot.gameObject.AddComponent<AppearanceScreen>();
+        screen.ui = ui;
+        screen.pageRoot = pageRoot;
+        Button back = ui.Button(pageRoot, "‹", 90, 64, 86, 66, () => onClose(), size: 48);
+        back.GetComponentInChildren<Text>().color = Orange;
+        ui.Label(pageRoot, "Title", "내 선수", 207, 47, 1190, 98, 63, true);
+        screen.Build();
+        return back;
+    }
+
+    private void Build()
+    {
+        AppearanceAssets assets = Resources.Load<AppearanceAssets>(AppearanceAssets.ResourcePath);
+        if (assets == null || assets.previewPrefab == null)
+        {
+            ui.Label(pageRoot, "Missing assets", "이 빌드에서는 캐릭터를 꾸밀 수 없습니다.", 90, 200, 900, 60, 27);
+            Debug.LogError("[AppearanceScreen] 외형 에셋이 없습니다. Tools/Futsal/Appearance/Build Assets를 실행하세요.");
+            return;
+        }
+
+        editSession = new AppearanceEditSession(AppearanceStorage.Load());
+        previewStage = new AppearancePreviewStage(assets.previewPrefab, 1120, 1240);
+        BuildPreview();
+
+        string[] names = { "시작", "얼굴형", "눈", "코", "입", "머리·수염", "색", "체형" };
+        tabButtons = new Button[names.Length];
+        for (int i = 0; i < names.Length; i++)
+        {
+            var target = (CustomizeTab)i;
+            tabButtons[i] = ui.Button(pageRoot, names[i], 690 + i * 102, 160, 98, 50,
+                () => ShowTab(target), size: 19);
+        }
+
+        ui.Button(pageRoot, "무작위", 690, 800, 170, 62, () =>
+        {
+            editSession.Replace(null, AppearancePresets.CreateRandom(new System.Random()));
+            Refresh();
+        }, size: 24);
+        undoButton = ui.Button(pageRoot, "되돌리기", 875, 800, 150, 62, () =>
+        {
+            editSession.Undo();
+            Refresh();
+        }, size: 24);
+        Button save = ui.Button(pageRoot, "저장", 1230, 794, 270, 72, () =>
+        {
+            editSession.Save();
+            ShowEdited();
+        }, true, 31);
+        saveCaption = save.GetComponentInChildren<Text>();
+        ShowTab(CustomizeTab.Start);
+    }
+
+    private void BuildPreview()
+    {
+        RectTransform frame = Frame(pageRoot, "Preview", 90, 160, 564, 624);
+        RectTransform view = Rect(frame, "Character", 2, 2, 560, 620);
+        var image = view.gameObject.AddComponent<RawImage>();
+        image.texture = previewStage.Texture;
+        var input = view.gameObject.AddComponent<AppearancePreviewInput>();
+        input.Dragged = delta => previewStage?.Turn(-delta * 0.5f);
+        input.Scrolled = delta => previewStage?.Zoom(delta * 0.05f);
+
+        ui.Button(pageRoot, "‹ 돌리기", 90, 800, 130, 50, () => previewStage.Turn(30f), size: 20);
+        ui.Button(pageRoot, "돌리기 ›", 230, 800, 130, 50, () => previewStage.Turn(-30f), size: 20);
+        ui.Label(pageRoot, "Preview hint", "끌어서 돌리기 · 휠로 확대", 372, 800, 290, 50, 17).color = Muted;
+    }
+
+    private void Update() => previewStage?.Tick(Time.unscaledDeltaTime);
+
+    private void OnDestroy()
+    {
+        previewStage?.Dispose();
+        previewStage = null;
+    }
+
+    private void ShowTab(CustomizeTab next)
+    {
+        tab = next;
+        previewStage.FocusOnFace(tab != CustomizeTab.Body);
+        for (int i = 0; i < tabButtons.Length; i++)
+            tabButtons[i].GetComponentInChildren<Text>().color = i == (int)tab ? Orange : TextColor;
+        Refresh();
+    }
+
+    /// <summary>값이 한꺼번에 바뀌는 동작(탭, 프리셋, 되돌리기) 뒤에 현재 탭을 다시 그린다.</summary>
+    private void Refresh()
+    {
+        if (tabRoot != null)
+        {
+            tabRoot.gameObject.SetActive(false);
+            Destroy(tabRoot.gameObject);
+        }
+
+        tabRoot = Frame(pageRoot, "Tab " + tab, 690, 222, PanelWidth + 20, 562);
+        switch (tab)
+        {
+            case CustomizeTab.Start: BuildStartTab(); break;
+            case CustomizeTab.Hair: BuildHairTab(); break;
+            case CustomizeTab.Colors: BuildColorsTab(); break;
+            default: BuildSliders(TabSliders[(int)tab]); break;
+        }
+        ShowEdited();
+    }
+
+    private void ShowEdited()
+    {
+        previewStage.Show(editSession.Current);
+        undoButton.interactable = editSession.CanUndo;
+        saveCaption.text = editSession.HasUnsavedChanges ? "저장" : "저장됨";
+    }
+
+    private void BuildStartTab()
+    {
+        if (facePictures == null)
+        {
+            facePictures = new Texture[AppearancePresets.StarterCount];
+            for (int i = 0; i < facePictures.Length; i++)
+                facePictures[i] = previewStage.Capture(AppearancePresets.CreateStarter(i), true, 180, 240);
+        }
+
+        ui.Label(tabRoot, "Face title", "1.  얼굴 고르기", 28, 8, 500, 46, 27, true);
+        for (int i = 0; i < facePictures.Length; i++)
+        {
+            int index = i;
+            Picture("Face " + (i + 1), facePictures[i], 28 + i * 96, 58, 90, 120, () =>
+            {
+                CharacterAppearance face = AppearancePresets.CreateStarter(index);
+                editSession.Replace(null, AppearancePresets.WithBodyOf(face, editSession.Current));
+                previewStage.FocusOnFace(true);
+                Refresh();
+            });
+        }
+
+        foreach (Texture picture in bodyPictures)
+            previewStage.ReleaseCapture(picture);
+        bodyPictures.Clear();
+        ui.Label(tabRoot, "Body title", "2.  체형 고르기", 28, 190, 500, 46, 27, true);
+        for (int i = 0; i < AppearancePresets.BodyNames.Length; i++)
+        {
+            int index = i;
+            CharacterAppearance example = editSession.Current.Clone();
+            AppearancePresets.ApplyBody(example, i);
+            Texture picture = previewStage.Capture(example, false, 248, 440);
+            bodyPictures.Add(picture);
+            float x = 28 + i * 128;
+            Picture(AppearancePresets.BodyNames[i], picture, x, 240, 124, 220, () =>
+            {
+                editSession.Edit(null, appearance => AppearancePresets.ApplyBody(appearance, index));
+                previewStage.FocusOnFace(false);
+                ShowEdited();
+            });
+            ui.Label(tabRoot, "Body name", AppearancePresets.BodyNames[i], x, 460, 124, 34, 19, true, TextAnchor.MiddleCenter);
+        }
+
+        ui.Label(tabRoot, "Next step", "3.  위의 탭에서 원하는 부분만 더 바꾸고 저장하세요", 28, 504, 760, 46, 22, true).color = Muted;
+    }
+
+    private void Picture(string name, Texture texture, float x, float y, float width, float height, Action pick)
+    {
+        RectTransform frame = Rect(tabRoot, name, x, y, width, height);
+        Image border = Solid(frame, Color.white);
+        border.raycastTarget = true;
+        var image = Rect(frame, "Picture", 3, 3, width - 6, height - 6).gameObject.AddComponent<RawImage>();
+        image.texture = texture;
+        image.raycastTarget = false;
+        var button = frame.gameObject.AddComponent<Button>();
+        button.targetGraphic = border;
+        ColorBlock states = button.colors;
+        states.normalColor = Border;
+        states.highlightedColor = states.selectedColor = states.pressedColor = Orange;
+        button.colors = states;
+        button.onClick.AddListener(() => pick());
+    }
+
+    private void BuildSliders((AppearanceSlider slider, string label)[] items)
+    {
+        float row = Mathf.Min(60f, 540f / items.Length);
+        for (int i = 0; i < items.Length; i++)
+        {
+            AppearanceSlider item = items[i].slider;
+            float y = 12 + i * row;
+            ui.Label(tabRoot, items[i].label, items[i].label, 28, y, 220, 40, 22, true);
+            Slider slider = AppearanceSliderControl.Create(tabRoot, items[i].label + " slider", 262, y + 3, 430,
+                editSession.Current.GetSlider(item), value =>
+                {
+                    editSession.Edit(item, appearance => appearance.SetSlider(item, value));
+                    ShowEdited();
+                });
+            ui.Button(tabRoot, "0", 722, y + 2, 60, 36, () => slider.value = 0f, size: 18);
+        }
+    }
+
+    private void BuildHairTab()
+    {
+        BuildStyles("머리", AppearanceChoice.HairStyle, AppearanceOptions.HairStyles, 8, 5);
+        BuildSwatches("머리 색", AppearanceChoice.HairColor, AppearanceOptions.HairColors, 186);
+        BuildStyles("수염", AppearanceChoice.BeardStyle, AppearanceOptions.BeardStyles, 268, 5);
+        BuildSwatches("수염 색", AppearanceChoice.BeardColor, AppearanceOptions.HairColors, 398);
+        BuildStyles("눈썹", AppearanceChoice.BrowStyle, AppearanceOptions.BrowStyles, 476, 5);
+    }
+
+    private void BuildColorsTab()
+    {
+        BuildSwatches("피부", AppearanceChoice.SkinTone, AppearanceOptions.SkinTones, 20);
+        BuildSwatches("눈동자", AppearanceChoice.EyeColor, AppearanceOptions.EyeColors, 120);
+        BuildSwatches("축구화", AppearanceChoice.BootColor, AppearanceOptions.BootColors, 220);
+    }
+
+    private void BuildStyles(string title, AppearanceChoice choice, string[] names, float y, int columns)
+    {
+        ui.Label(tabRoot, title, title, 28, y, 400, 34, 20, true).color = Muted;
+        var captions = new List<Text>();
+        for (int i = 0; i < names.Length; i++)
+        {
+            int index = i;
+            Button button = ui.Button(tabRoot, names[i], 28 + i % columns * 154, y + 34 + i / columns * 46, 147, 40, () =>
+            {
+                Choose(choice, index);
+                Mark(captions, index);
+            }, size: 16);
+            captions.Add(button.GetComponentInChildren<Text>());
+        }
+        Mark(captions, editSession.Current.GetChoice(choice));
+    }
+
+    private void BuildSwatches(string title, AppearanceChoice choice, Color[] colors, float y)
+    {
+        ui.Label(tabRoot, title, title, 28, y, 400, 30, 20, true).color = Muted;
+        var marks = new List<Image>();
+        for (int i = 0; i < colors.Length; i++)
+        {
+            int index = i;
+            RectTransform ring = Rect(tabRoot, title + " " + (i + 1), 28 + i * 54, y + 31, 48, 40);
+            marks.Add(Solid(ring, Border));
+            RectTransform fill = Rect(ring, "Color", 4, 4, 40, 32);
+            Image face = Solid(fill, colors[i]);
+            face.raycastTarget = true;
+            var button = ring.gameObject.AddComponent<Button>();
+            button.targetGraphic = face;
+            button.onClick.AddListener(() =>
+            {
+                Choose(choice, index);
+                Mark(marks, index);
+            });
+        }
+        Mark(marks, editSession.Current.GetChoice(choice));
+    }
+
+    private void Choose(AppearanceChoice choice, int index)
+    {
+        editSession.Edit(null, appearance => appearance.SetChoice(choice, index));
+        ShowEdited();
+    }
+
+    private static void Mark<T>(List<T> graphics, int selected) where T : Graphic
+    {
+        for (int i = 0; i < graphics.Count; i++)
+            graphics[i].color = i == selected ? Orange : graphics[i] is Text ? TextColor : Border;
+    }
+}

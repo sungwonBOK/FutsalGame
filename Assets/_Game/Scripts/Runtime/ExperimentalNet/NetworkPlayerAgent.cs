@@ -41,6 +41,7 @@ public class NetworkPlayerAgent : NetworkBehaviour, IKickoffResetRelay
     public NetworkCombatReceiver CombatReceiver =>
         combatReceiver ??= combat != null ? new NetworkCombatReceiver(this, combat) : null;
     private CharacterState characterState;
+    private CharacterAppearanceView appearanceView;
     private MaterialPropertyBlock propertyBlock;
 
     /// <summary>기절 여부는 서버가 정해 모두에게 복제한다.</summary>
@@ -63,6 +64,7 @@ public class NetworkPlayerAgent : NetworkBehaviour, IKickoffResetRelay
         ballHandler = GetComponent<PlayerBallHandler>();
         combat = GetComponent<CombatController>();
         characterState = GetComponent<CharacterState>();
+        appearanceView = GetComponentInChildren<CharacterAppearanceView>();
         if (GetComponent<DirectP2pMovementSync>() == null)
             gameObject.AddComponent<DirectP2pMovementSync>();
         if (GetComponent<P2pPresentationDispatcher>() == null)
@@ -178,6 +180,13 @@ public class NetworkPlayerAgent : NetworkBehaviour, IKickoffResetRelay
 
     private void ApplyTeamColor()
     {
+        // 외형을 꾸밀 수 있는 모델은 피부와 머리색을 지키기 위해 유니폼만 팀 색으로 바꾼다.
+        if (appearanceView != null)
+        {
+            appearanceView.SetTeamKit(team.Value == MatchSpawnPoints.TeamBlue);
+            return;
+        }
+
         Renderer[] renderers = (teamRenderers != null && teamRenderers.Length > 0)
             ? teamRenderers
             : GetComponentsInChildren<Renderer>(includeInactive: true);

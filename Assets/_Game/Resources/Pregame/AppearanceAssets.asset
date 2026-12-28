@@ -1,0 +1,41 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 6bc5a515757632344be808acc1ddac97, type: 3}
+  m_Name: AppearanceAssets
+  m_EditorClassIdentifier: FutsalGame.Runtime::AppearanceAssets
+  previewPrefab: {fileID: 4877354051337736384, guid: c2fd7ea294f479840a9edd740d23eb11, type: 3}
+  headComposeShader: {fileID: 4800000, guid: 2f2651e9591177a45b2a875b212493f7, type: 3}
+  skinFace: {fileID: 2800000, guid: e86f95c02e2a9654cb7768189b06d6e2, type: 3}
+  skinTorso: {fileID: 2800000, guid: ec380d0992b2ad1469e4f77a8b6d229d, type: 3}
+  skinArms: {fileID: 2800000, guid: 96dd48daaa1199849afb05d541d5c11a, type: 3}
+  skinLegs: {fileID: 2800000, guid: 99abe771dde371940b2077c90c251496, type: 3}
+  faceHairMask: {fileID: 2800000, guid: 3894dfb69520f2d4b852f12c421e90b2, type: 3}
+  faceBrowMask: {fileID: 2800000, guid: 4f284602021a02446a0129fcedbfbbf5, type: 3}
+  torsoHairMask: {fileID: 2800000, guid: 2d2a8390d2b83a94e964ce1cbc3d5b7f, type: 3}
+  iris: {fileID: 2800000, guid: 0fa65f96c87fa514aa9845d496b0ce84, type: 3}
+  hairMeshes:
+  - {fileID: 0}
+  - {fileID: 0}
+  - {fileID: -2432090755550338912, guid: f3fb91245a8b2614d88402ae69220996, type: 3}
+  - {fileID: -2432090755550338912, guid: 03e639e752c916841abb68ac75517b75, type: 3}
+  - {fileID: -2432090755550338912, guid: b0dc2aba1fb4e894eb02521ea4a5b451, type: 3}
+  - {fileID: -2432090755550338912, guid: a199fa16a4e75de4b980d426fcfc71a2, type: 3}
+  - {fileID: -2432090755550338912, guid: bde973ffdf6fa354cbe5f2b6c2ccf2a2, type: 3}
+  - {fileID: -2432090755550338912, guid: 9420b7afd3d53d84a85cec10bbfe262a, type: 3}
+  - {fileID: -2432090755550338912, guid: 986bb4b24a990fd4ca071c1a0271fc4f, type: 3}
+  - {fileID: -2432090755550338912, guid: c31d38fdd7ae5844a89c47e714700bce, type: 3}
+  - {fileID: -2432090755550338912, guid: 3fefbe7f87a99024f8f44db873ba1a16, type: 3}
+  - {fileID: -2432090755550338912, guid: db7cf7bba8440ed408cbac5995d62d36, type: 3}
+  - {fileID: -2432090755550338912, guid: 3c5efe776917564448090d954378a94d, type: 3}
+  hair: {fileID: 2100000, guid: b2bfcb116a764ba44b79ff9f1b7cd48d, type: 2}
+  shirtBlue: {fileID: 2800000, guid: 835235071d346da4fb086896b979f073, type: 3}
+  shirtRed: {fileID: 2800000, guid: 2235f9f24a1149345b20524333142c9b, type: 3}
