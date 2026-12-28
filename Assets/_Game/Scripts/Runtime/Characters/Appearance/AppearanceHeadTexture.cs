@@ -9,6 +9,8 @@ public sealed class AppearanceHeadTexture : IDisposable
 
     private static readonly int HairMask = Shader.PropertyToID("_HairMask");
     private static readonly int BrowMask = Shader.PropertyToID("_BrowMask");
+    private static readonly int DetailMask = Shader.PropertyToID("_DetailMask");
+    private static readonly int DetailWeights = Shader.PropertyToID("_DetailWeights");
     private static readonly int SkinColor = Shader.PropertyToID("_SkinTint");
     private static readonly int HairColor = Shader.PropertyToID("_HairTint");
     private static readonly int BeardColor = Shader.PropertyToID("_BeardTint");
@@ -18,17 +20,21 @@ public sealed class AppearanceHeadTexture : IDisposable
     private readonly RenderTexture target;
     private readonly Material material;
     private readonly Texture skin;
+    private readonly bool hasDetails;
 
     public Texture Texture => target;
     /// <summary>그래픽 장치가 초기화되면 내용이 사라지므로 다시 그려야 한다.</summary>
     public bool IsLost => !target.IsCreated();
 
-    public AppearanceHeadTexture(Shader shader, Texture skin, Texture hairMask, Texture browMask, int size)
+    public AppearanceHeadTexture(Shader shader, Texture skin, Texture hairMask, Texture browMask,
+        Texture detailMask, int size)
     {
         this.skin = skin;
         material = new Material(shader) { hideFlags = HideFlags.HideAndDontSave };
         material.SetTexture(HairMask, hairMask);
         material.SetTexture(BrowMask, browMask != null ? browMask : Texture2D.blackTexture);
+        material.SetTexture(DetailMask, detailMask != null ? detailMask : Texture2D.blackTexture);
+        hasDetails = detailMask != null;
         target = new RenderTexture(size, size, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB)
         {
             name = "Appearance " + skin.name,
@@ -51,8 +57,16 @@ public sealed class AppearanceHeadTexture : IDisposable
         Vector4 brow = Vector4.zero;
         brow[appearance.GetChoice(AppearanceChoice.BrowStyle)] = 1f;
         material.SetVector(BrowWeights, brow);
+        // 유니티의 검은 텍스처는 알파가 1일 수 있으므로, 마스크가 없는 부위는 진하기도 0으로 둔다.
+        material.SetVector(DetailWeights, hasDetails
+            ? new Vector4(Amount(appearance, AppearanceSlider.Wrinkles), Amount(appearance, AppearanceSlider.Freckles),
+                Amount(appearance, AppearanceSlider.EyeShade), Amount(appearance, AppearanceSlider.LipColor))
+            : Vector4.zero);
         Graphics.Blit(skin, target, material);
     }
+
+    private static float Amount(CharacterAppearance appearance, AppearanceSlider slider) =>
+        Mathf.Max(0f, appearance.GetSlider(slider));
 
     /// <summary>중립 피부 텍스처에 곱하면 고른 피부색이 되는 선형 색.</summary>
     public static Vector4 SkinTint(CharacterAppearance appearance)

@@ -21,6 +21,7 @@ MonoBehaviour:
   faceHairMask: {fileID: 2800000, guid: 3894dfb69520f2d4b852f12c421e90b2, type: 3}
   faceBrowMask: {fileID: 2800000, guid: 4f284602021a02446a0129fcedbfbbf5, type: 3}
   torsoHairMask: {fileID: 2800000, guid: 2d2a8390d2b83a94e964ce1cbc3d5b7f, type: 3}
+  faceDetailMask: {fileID: 2800000, guid: 656821199d786f44994260b0f2eece0c, type: 3}
   iris: {fileID: 2800000, guid: 0fa65f96c87fa514aa9845d496b0ce84, type: 3}
   hairMeshes:
   - {fileID: 0}

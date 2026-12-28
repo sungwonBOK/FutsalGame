@@ -3020,6 +3020,7 @@ MonoBehaviour:
   assets: {fileID: 11400000, guid: ea7318ab693488e4588cc6ef00236ca3, type: 2}
   body: {fileID: 7243491488962875507}
   skin: {fileID: 4495814891771997974}
+  lashes: {fileID: 6778287946514737710}
   shirt: {fileID: 7052960479484751544}
   shoes: {fileID: 5014973967711554184}
 --- !u!1 &3512066522389198104

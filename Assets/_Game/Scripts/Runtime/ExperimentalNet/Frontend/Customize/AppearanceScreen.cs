@@ -5,12 +5,12 @@ using UnityEngine.UI;
 using static PregameControls;
 
 /// <summary>
-/// 커스터마이징 화면. 얼굴과 체형을 먼저 고르고(START), 원하는 탭에서만 세부를 조절한다.
+/// 커스터마이징 화면. 저장된 얼굴이나 평범한 얼굴에서 바로 빚기 시작하고, 나머지 탭은 필요할 때만 쓴다.
 /// 1600x900 페이지 하나를 통째로 그리며, 페이지가 사라지면 미리보기도 함께 정리한다.
 /// </summary>
 internal sealed class AppearanceScreen : MonoBehaviour
 {
-    private enum CustomizeTab { Start, Face, Eyes, Nose, Mouth, Hair, Colors, Body }
+    private enum CustomizeTab { Sculpt, Face, Eyes, Nose, Mouth, Hair, Colors, Body, Examples }
 
     private static readonly (AppearanceSlider slider, string label)[][] TabSliders =
     {
@@ -53,7 +53,14 @@ internal sealed class AppearanceScreen : MonoBehaviour
             (AppearanceSlider.WaistSize, "허리"), (AppearanceSlider.ArmThickness, "팔"),
             (AppearanceSlider.LegThickness, "다리"), (AppearanceSlider.NeckThickness, "목"),
             (AppearanceSlider.HeadSize, "머리 크기")
-        }
+        },
+        Array.Empty<(AppearanceSlider, string)>()
+    };
+
+    private static readonly (AppearanceSlider slider, string label)[] SkinDetails =
+    {
+        (AppearanceSlider.Wrinkles, "주름"), (AppearanceSlider.Freckles, "주근깨"),
+        (AppearanceSlider.EyeShade, "눈가 음영"), (AppearanceSlider.LipColor, "입술색")
     };
 
     private const float PanelWidth = 800;
@@ -62,6 +69,11 @@ internal sealed class AppearanceScreen : MonoBehaviour
     private RectTransform pageRoot;
     private AppearancePreviewStage previewStage;
     private AppearanceEditSession editSession;
+    private FaceSculptTool sculptTool;
+    private readonly ReferencePhoto photo = new ReferencePhoto();
+    private RectTransform brushRing;
+    private Vector2? pointer;
+    private Text previewHint;
     private RectTransform tabRoot;
     private Button[] tabButtons;
     private Button undoButton;
@@ -95,15 +107,16 @@ internal sealed class AppearanceScreen : MonoBehaviour
 
         editSession = new AppearanceEditSession(AppearanceStorage.Load());
         previewStage = new AppearancePreviewStage(assets.previewPrefab, 1120, 1240);
+        sculptTool = new FaceSculptTool(previewStage, editSession);
         BuildPreview();
 
-        string[] names = { "시작", "얼굴형", "눈", "코", "입", "머리·수염", "색", "체형" };
+        string[] names = { "빚기", "얼굴형", "눈", "코", "입", "머리·수염", "피부·색", "체형", "예시" };
         tabButtons = new Button[names.Length];
         for (int i = 0; i < names.Length; i++)
         {
             var target = (CustomizeTab)i;
-            tabButtons[i] = ui.Button(pageRoot, names[i], 690 + i * 102, 160, 98, 50,
-                () => ShowTab(target), size: 19);
+            tabButtons[i] = ui.Button(pageRoot, names[i], 690 + i * 91, 160, 87, 50,
+                () => ShowTab(target), size: 17);
         }
 
         ui.Button(pageRoot, "무작위", 690, 800, 170, 62, () =>
@@ -122,7 +135,7 @@ internal sealed class AppearanceScreen : MonoBehaviour
             ShowEdited();
         }, true, 31);
         saveCaption = save.GetComponentInChildren<Text>();
-        ShowTab(CustomizeTab.Start);
+        ShowTab(CustomizeTab.Sculpt);
     }
 
     private void BuildPreview()
@@ -132,26 +145,68 @@ internal sealed class AppearanceScreen : MonoBehaviour
         var image = view.gameObject.AddComponent<RawImage>();
         image.texture = previewStage.Texture;
         var input = view.gameObject.AddComponent<AppearancePreviewInput>();
-        input.Dragged = delta => previewStage?.Turn(-delta * 0.5f);
+        input.Grabbed = sculptTool.TryGrab;
+        input.Pulled = point =>
+        {
+            sculptTool.PullTo(point);
+            ShowEdited();
+        };
+        input.Released = sculptTool.Release;
+        input.Turned = delta =>
+        {
+            previewStage?.Turn(-delta.x * 0.5f);
+            previewStage?.Tilt(delta.y * 0.3f);
+        };
         input.Scrolled = delta => previewStage?.Zoom(delta * 0.05f);
+        input.Hovered = point => pointer = point;
+        view.gameObject.AddComponent<RectMask2D>();
+        brushRing = Rect(view, "Brush", 0, 0, 0, 0);
+        brushRing.anchorMin = brushRing.anchorMax = Vector2.zero;
+        brushRing.pivot = new Vector2(0.5f, 0.5f);
+        brushRing.gameObject.AddComponent<BrushRing>().raycastTarget = false;
 
         ui.Button(pageRoot, "‹ 돌리기", 90, 800, 130, 50, () => previewStage.Turn(30f), size: 20);
         ui.Button(pageRoot, "돌리기 ›", 230, 800, 130, 50, () => previewStage.Turn(-30f), size: 20);
-        ui.Label(pageRoot, "Preview hint", "끌어서 돌리기 · 휠로 확대", 372, 800, 290, 50, 17).color = Muted;
+        previewHint = ui.Label(pageRoot, "Preview hint", "", 372, 800, 290, 50, 17);
+        previewHint.color = Muted;
     }
 
-    private void Update() => previewStage?.Tick(Time.unscaledDeltaTime);
+    private void Update()
+    {
+        if (previewStage == null)
+            return;
+        previewStage.Tick(Time.unscaledDeltaTime);
+        ShowBrush();
+    }
+
+    /// <summary>끌면 따라올 넓이를 마우스 둘레에 원으로 보여준다.</summary>
+    private void ShowBrush()
+    {
+        bool visible = pointer.HasValue && sculptTool.Enabled;
+        brushRing.gameObject.SetActive(visible);
+        if (!visible)
+            return;
+        Vector2 size = ((RectTransform)brushRing.parent).rect.size;
+        // 가장자리는 거의 움직이지 않으므로 절반 넘게 따라오는 범위만 그린다.
+        float reach = FaceSculptLayout.Radius(sculptTool.Layer) * 0.45f;
+        brushRing.sizeDelta = Vector2.one * (previewStage.ShareOfHeight(reach) * 2f * size.y);
+        brushRing.anchoredPosition = Vector2.Scale(pointer.Value, size);
+    }
 
     private void OnDestroy()
     {
         previewStage?.Dispose();
         previewStage = null;
+        photo.Dispose();
     }
 
     private void ShowTab(CustomizeTab next)
     {
         tab = next;
         previewStage.FocusOnFace(tab != CustomizeTab.Body);
+        sculptTool.Enabled = tab == CustomizeTab.Sculpt;
+        previewStage.HoldStill(sculptTool.Enabled);
+        previewHint.text = sculptTool.Enabled ? "얼굴을 끌어서 빚기 · 휠로 확대" : "끌어서 돌리기 · 휠로 확대";
         for (int i = 0; i < tabButtons.Length; i++)
             tabButtons[i].GetComponentInChildren<Text>().color = i == (int)tab ? Orange : TextColor;
         Refresh();
@@ -169,7 +224,10 @@ internal sealed class AppearanceScreen : MonoBehaviour
         tabRoot = Frame(pageRoot, "Tab " + tab, 690, 222, PanelWidth + 20, 562);
         switch (tab)
         {
-            case CustomizeTab.Start: BuildStartTab(); break;
+            case CustomizeTab.Sculpt:
+                _ = new FaceSculptPanel(ui, tabRoot, sculptTool, photo, previewStage, ClearSculpt);
+                break;
+            case CustomizeTab.Examples: BuildExamplesTab(); break;
             case CustomizeTab.Hair: BuildHairTab(); break;
             case CustomizeTab.Colors: BuildColorsTab(); break;
             default: BuildSliders(TabSliders[(int)tab]); break;
@@ -184,7 +242,13 @@ internal sealed class AppearanceScreen : MonoBehaviour
         saveCaption.text = editSession.HasUnsavedChanges ? "저장" : "저장됨";
     }
 
-    private void BuildStartTab()
+    private void ClearSculpt()
+    {
+        editSession.Edit(null, appearance => appearance.Sculpt.Clear());
+        ShowEdited();
+    }
+
+    private void BuildExamplesTab()
     {
         if (facePictures == null)
         {
@@ -193,7 +257,7 @@ internal sealed class AppearanceScreen : MonoBehaviour
                 facePictures[i] = previewStage.Capture(AppearancePresets.CreateStarter(i), true, 180, 240);
         }
 
-        ui.Label(tabRoot, "Face title", "1.  얼굴 고르기", 28, 8, 500, 46, 27, true);
+        ui.Label(tabRoot, "Face title", "얼굴 예시", 28, 8, 500, 46, 27, true);
         for (int i = 0; i < facePictures.Length; i++)
         {
             int index = i;
@@ -209,7 +273,7 @@ internal sealed class AppearanceScreen : MonoBehaviour
         foreach (Texture picture in bodyPictures)
             previewStage.ReleaseCapture(picture);
         bodyPictures.Clear();
-        ui.Label(tabRoot, "Body title", "2.  체형 고르기", 28, 190, 500, 46, 27, true);
+        ui.Label(tabRoot, "Body title", "체형 예시", 28, 190, 500, 46, 27, true);
         for (int i = 0; i < AppearancePresets.BodyNames.Length; i++)
         {
             int index = i;
@@ -227,7 +291,7 @@ internal sealed class AppearanceScreen : MonoBehaviour
             ui.Label(tabRoot, "Body name", AppearancePresets.BodyNames[i], x, 460, 124, 34, 19, true, TextAnchor.MiddleCenter);
         }
 
-        ui.Label(tabRoot, "Next step", "3.  위의 탭에서 원하는 부분만 더 바꾸고 저장하세요", 28, 504, 760, 46, 22, true).color = Muted;
+        ui.Label(tabRoot, "Next step", "고르지 않아도 돼요. 고르면 지금 얼굴이나 체형을 대신하고, 이어서 빚을 수 있어요.", 28, 504, 780, 46, 19).color = Muted;
     }
 
     private void Picture(string name, Texture texture, float x, float y, float width, float height, Action pick)
@@ -279,6 +343,18 @@ internal sealed class AppearanceScreen : MonoBehaviour
         BuildSwatches("피부", AppearanceChoice.SkinTone, AppearanceOptions.SkinTones, 20);
         BuildSwatches("눈동자", AppearanceChoice.EyeColor, AppearanceOptions.EyeColors, 120);
         BuildSwatches("축구화", AppearanceChoice.BootColor, AppearanceOptions.BootColors, 220);
+        for (int i = 0; i < SkinDetails.Length; i++)
+        {
+            (AppearanceSlider item, string label) = SkinDetails[i];
+            float y = 326 + i * 54;
+            ui.Label(tabRoot, label, label, 28, y, 220, 40, 22, true);
+            AppearanceSliderControl.Create(tabRoot, label + " slider", 262, y + 3, 430,
+                Mathf.Max(0f, editSession.Current.GetSlider(item)), value =>
+                {
+                    editSession.Edit(item, appearance => appearance.SetSlider(item, value));
+                    ShowEdited();
+                }, 0f);
+        }
     }
 
     private void BuildStyles(string title, AppearanceChoice choice, string[] names, float y, int columns)

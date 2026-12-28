@@ -106,3 +106,34 @@ sh = img('SHIRT_15.jpg'); b = sh[..., 2]; r = sh[..., 0]; blue = np.clip((b - r)
 red = np.stack([b * 1.12, sh[..., 1] * .9 + .02, r * .9 + .03], 2)
 save('ShirtRed.png', sh * (1 - blue) + red * blue)
 save('ShirtBlue.png', sh * (1 - blue) + np.stack([r + .03, sh[..., 1] + b * .22, b * 1.2], 2) * blue)
+
+# ---- 피부 세부: r 주름, g 주근깨, b 눈가 음영, a 입술 ----
+hy = y - 1.6252  # 머리 뼈 기준 높이
+noise = nd.gaussian_filter(rng.standard_normal((N, N)), 6); noise /= noise.std()
+def line(points, width, strength):
+    """앞에서 본 (x, y) 꺾은선을 따라 양끝이 흐려지는 선을 그린다."""
+    p = np.array(points, float); best = np.full((N, N), 9.); along = np.zeros((N, N))
+    seg = np.r_[0, np.cumsum(np.hypot(*np.diff(p, axis=0).T))]
+    for k in range(len(p) - 1):
+        d = p[k + 1] - p[k]; t = np.clip(((x - p[k, 0]) * d[0] + (hy - p[k, 1]) * d[1]) / (d @ d), 0, 1)
+        q = np.hypot(x - p[k, 0] - t * d[0], hy - p[k, 1] - t * d[1]); c = q < best
+        best = np.where(c, q, best); along = np.where(c, (seg[k] + t * (seg[k + 1] - seg[k])) / seg[-1], along)
+    return (.55 * np.exp(-(best / width) ** 2) + .45 * np.exp(-(best / (width * 3)) ** 2)) * ss(0, .18, along) * ss(0, .25, 1 - along) * strength * np.clip(1 + .22 * noise, .4, 1.3)
+folds = [
+    ([(.0165, .031), (.024, .020), (.031, .006), (.0345, -.008)], .0016, .85), ([(.030, -.012), (.0325, -.024), (.031, -.036)], .0013, .55),
+    ([(.005, .080), (.006, .088), (.0055, .098)], .0011, .6),
+    ([(.016, .0515), (.023, .0475), (.032, .0462), (.043, .050)], .0016, .6), ([(.018, .046), (.028, .0405), (.039, .041)], .0014, .35),
+    ([(.0505, .066), (.057, .071), (.063, .077)], .0009, .6), ([(.051, .0625), (.058, .0632), (.0645, .0645)], .0009, .65), ([(.0505, .059), (.057, .0555), (.063, .051)], .0009, .6),
+    ([(.044, .030), (.050, .015), (.051, -.002)], .0014, .35)]
+folds += [([(-.004, h), (.012, h + .0022), (.027, h + .001), (.043, h - .0045)], .0011, s) for h, s in ((.106, .6), (.116, .65), (.127, .5))]
+wrinkle = np.max([line(*f) for f in folds], 0) * (z > .035)
+spots = np.zeros((N, N)); k = rng.integers(0, N, (2600, 2)); size = rng.uniform(.25, 1, 2600)
+for s in (1.3, 2.1):
+    layer = np.zeros((N, N)); pick = size > .6 if s > 2 else size <= .6
+    np.add.at(layer, (k[pick, 0], k[pick, 1]), size[pick] * 2 * np.pi * s * s); spots = np.maximum(spots, nd.gaussian_filter(layer, s))
+freckle = np.clip(spots, 0, 1) * np.exp(-((x - .026) / .026) ** 2 - ((hy - .036) / .021) ** 2) * notlip
+eyeR = np.hypot((x - .0307) / .0225, (hy - .0635) / np.where(hy > .0635, .0125, .0095))
+shade = np.exp(-((eyeR - .72) / .28) ** 2) * (z > .05) * np.where(hy > .0635, .85, .5)
+lips = nd.gaussian_filter(lipM.astype(float), 1.2)
+detail = np.stack([wrinkle, freckle, shade, lips], 2)
+Image.fromarray((np.clip(detail, 0, 1) * 255 + .5).astype('u1'), 'RGBA').save(OUT + 'FaceDetailMask.png')

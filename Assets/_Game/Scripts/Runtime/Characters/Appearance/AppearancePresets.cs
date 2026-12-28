@@ -18,6 +18,17 @@ public static class AppearancePresets
 
     public static int StarterCount => Starters.Length;
 
+    /// <summary>고르는 과정 없이 바로 꾸밀 수 있는 평범한 얼굴.</summary>
+    public static CharacterAppearance CreateDefault()
+    {
+        var appearance = new CharacterAppearance();
+        appearance.SetChoice(AppearanceChoice.SkinTone, 2);
+        appearance.SetChoice(AppearanceChoice.HairStyle, 2);
+        appearance.SetChoice(AppearanceChoice.HairColor, 1);
+        appearance.SetChoice(AppearanceChoice.BeardColor, 1);
+        return appearance;
+    }
+
     public static CharacterAppearance CreateStarter(int index)
     {
         int[] starter = Starters[index];
@@ -83,7 +94,7 @@ public static class AppearancePresets
     /// <summary>두 난수를 평균 내 극단적인 값이 드물게 나오게 한다.</summary>
     private static void ShapeFace(CharacterAppearance appearance, Random random, float strength)
     {
-        for (int i = 0; i < (int)AppearanceSlider.Count; i++)
+        for (int i = 0; i <= (int)AppearanceSlider.LegThickness; i++)
             appearance.SetSlider((AppearanceSlider)i,
                 (float)(random.NextDouble() + random.NextDouble() - 1.0) * strength);
     }

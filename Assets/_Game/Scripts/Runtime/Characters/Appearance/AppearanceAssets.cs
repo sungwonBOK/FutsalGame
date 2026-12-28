@@ -17,6 +17,8 @@ public sealed class AppearanceAssets : ScriptableObject
     public Texture2D faceHairMask;
     public Texture2D faceBrowMask;
     public Texture2D torsoHairMask;
+    [Tooltip("r 주름, g 주근깨, b 눈가, a 입술")]
+    public Texture2D faceDetailMask;
 
     [Header("눈")]
     public Texture2D iris;

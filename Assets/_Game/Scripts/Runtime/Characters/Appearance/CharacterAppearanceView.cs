@@ -1,3 +1,4 @@
+using System;
 using UnityEngine;
 
 /// <summary>외형 값을 캐릭터 모델에 입힌다. 표현만 바꾸며 충돌체, 이동, 판정에는 영향을 주지 않는다.</summary>
@@ -7,6 +8,7 @@ public sealed class CharacterAppearanceView : MonoBehaviour
     [Tooltip("캐릭터 모델 전체를 감싸는 트랜스폼(Animator의 자식).")]
     [SerializeField] private Transform body;
     [SerializeField] private SkinnedMeshRenderer skin;
+    [SerializeField] private SkinnedMeshRenderer lashes;
     [SerializeField] private SkinnedMeshRenderer shirt;
     [SerializeField] private SkinnedMeshRenderer shoes;
 
@@ -19,6 +21,12 @@ public sealed class CharacterAppearanceView : MonoBehaviour
     private AppearanceBoneRig rig;
     private AppearanceHeadTexture faceTexture;
     private AppearanceHeadTexture torsoTexture;
+    private FaceSculptSurface skinSurface;
+    private FaceSculptSurface lashSurface;
+    private readonly FaceSculptMesh skinSculpt = new FaceSculptMesh();
+    private readonly FaceSculptMesh lashSculpt = new FaceSculptMesh();
+    private readonly FaceSculptMesh hairSculpt = new FaceSculptMesh();
+    private FaceSurfacePicker picker;
     private MeshFilter hairFilter;
     private MeshRenderer hairRenderer;
     private MaterialPropertyBlock block;
@@ -34,6 +42,8 @@ public sealed class CharacterAppearanceView : MonoBehaviour
 
         Current = appearance.Clone();
         rig.Apply(Current);
+        skin.sharedMesh = skinSculpt.Show(skinSurface, Current.Sculpt);
+        lashes.sharedMesh = lashSculpt.Show(lashSurface, Current.Sculpt);
         ComposeHead();
         ApplySkin();
         ApplyHair();
@@ -49,6 +59,16 @@ public sealed class CharacterAppearanceView : MonoBehaviour
             SetPart(shirt, 0, blueTeam ? assets.shirtBlue : assets.shirtRed, Vector4.one, .2f);
     }
 
+    /// <summary>광선이 닿은 얼굴의 위치를 찾는다. 커스터마이징 화면에서 얼굴을 잡을 때만 쓴다.</summary>
+    public bool TryGrabFace(Ray ray, out FaceGrab grab)
+    {
+        grab = default;
+        if (!Prepare())
+            return false;
+        picker ??= new FaceSurfacePicker(skin, skinSurface);
+        return picker.TryPick(ray, out grab);
+    }
+
     private void Awake() => Prepare();
 
     private void LateUpdate()
@@ -62,13 +82,17 @@ public sealed class CharacterAppearanceView : MonoBehaviour
     {
         faceTexture?.Dispose();
         torsoTexture?.Dispose();
+        skinSculpt.Dispose();
+        lashSculpt.Dispose();
+        hairSculpt.Dispose();
+        picker?.Dispose();
     }
 
     private bool Prepare()
     {
         if (rig != null)
             return true;
-        if (assets == null || body == null || skin == null || shirt == null || shoes == null)
+        if (assets == null || body == null || skin == null || lashes == null || shirt == null || shoes == null)
         {
             Debug.LogWarning("[CharacterAppearanceView] 외형 참조가 비어 있어 커스터마이징을 적용할 수 없습니다.", this);
             return false;
@@ -79,15 +103,14 @@ public sealed class CharacterAppearanceView : MonoBehaviour
         if (rig.MissingBones.Count > 0)
             Debug.LogWarning("[CharacterAppearanceView] 모델에 없는 뼈: " + string.Join(", ", rig.MissingBones), this);
 
-        Material[] materials = skin.sharedMaterials;
-        skinParts = new string[materials.Length];
-        for (int i = 0; i < materials.Length; i++)
-            skinParts[i] = materials[i] != null ? materials[i].name.Split('.')[0] : "";
+        skinParts = PartNames(skin);
+        skinSurface = FaceSculptSurface.For(skin.sharedMesh, skinParts, HeadIndex(skin));
+        lashSurface = FaceSculptSurface.For(lashes.sharedMesh, PartNames(lashes), HeadIndex(lashes));
 
         faceTexture = new AppearanceHeadTexture(assets.headComposeShader, assets.skinFace, assets.faceHairMask,
-            assets.faceBrowMask, 1024);
+            assets.faceBrowMask, assets.faceDetailMask, 1024);
         torsoTexture = new AppearanceHeadTexture(assets.headComposeShader, assets.skinTorso, assets.torsoHairMask,
-            null, 1024);
+            null, null, 1024);
 
         if (rig.Head != null)
         {
@@ -100,6 +123,13 @@ public sealed class CharacterAppearanceView : MonoBehaviour
         }
         return true;
     }
+
+    /// <summary>재질 이름에서 부위 이름만 뽑는다(Face.1 → Face).</summary>
+    private static string[] PartNames(SkinnedMeshRenderer renderer) => Array.ConvertAll(renderer.sharedMaterials,
+        material => material != null ? material.name.Split('.')[0] : "");
+
+    private static int HeadIndex(SkinnedMeshRenderer renderer) =>
+        Array.FindIndex(renderer.bones, bone => bone != null && bone.name == AppearanceBoneRig.HeadBone);
 
     private void ComposeHead()
     {
@@ -136,7 +166,9 @@ public sealed class CharacterAppearanceView : MonoBehaviour
 
         int style = Current.GetChoice(AppearanceChoice.HairStyle);
         Mesh mesh = assets.hairMeshes != null && style < assets.hairMeshes.Length ? assets.hairMeshes[style] : null;
-        hairFilter.sharedMesh = mesh;
+        hairFilter.sharedMesh = mesh != null
+            ? hairSculpt.Show(FaceSculptSurface.For(mesh, null, -1), Current.Sculpt)
+            : null;
         hairRenderer.enabled = mesh != null;
         SetPart(hairRenderer, 0, null,
             AppearanceOptions.HairColors[Current.GetChoice(AppearanceChoice.HairColor)].linear, .15f);

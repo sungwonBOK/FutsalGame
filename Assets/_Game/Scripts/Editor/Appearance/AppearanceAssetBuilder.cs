@@ -25,6 +25,7 @@ public static class AppearanceAssetBuilder
     public static void BuildAssets()
     {
         ConfigureTextures();
+        MakeReadable(Character + "AfricanFootballPlayer.fbx");
         AppearanceAssets assets = BuildCatalog();
         BuildVisual(assets);
         ConnectNetPlayer(assets);
@@ -105,8 +106,19 @@ public static class AppearanceAssetBuilder
             importer.materialImportMode = ModelImporterMaterialImportMode.None;
             importer.importNormals = ModelImporterNormals.Import;
             importer.useFileScale = false;
+            importer.isReadable = true;
             importer.SaveAndReimport();
         }
+    }
+
+    /// <summary>얼굴을 빚으려면 실행 중에 정점을 읽을 수 있어야 한다.</summary>
+    private static void MakeReadable(string modelPath)
+    {
+        var importer = (ModelImporter)AssetImporter.GetAtPath(modelPath);
+        if (importer.isReadable)
+            return;
+        importer.isReadable = true;
+        importer.SaveAndReimport();
     }
 
     private static AppearanceAssets BuildCatalog()
@@ -126,6 +138,7 @@ public static class AppearanceAssetBuilder
         assets.faceHairMask = Texture("FaceHairMask");
         assets.faceBrowMask = Texture("FaceBrowMask");
         assets.torsoHairMask = Texture("TorsoHairMask");
+        assets.faceDetailMask = Texture("FaceDetailMask");
         assets.iris = Texture("Iris");
         assets.shirtBlue = Texture("ShirtBlue");
         assets.shirtRed = Texture("ShirtRed");
@@ -186,6 +199,7 @@ public static class AppearanceAssetBuilder
         Set(view, "assets", assets);
         Set(view, "body", model.transform.Find("AfricanFootballPlayerVisual"));
         Set(view, "skin", FindRenderer(model.transform, "BASE"));
+        Set(view, "lashes", FindRenderer(model.transform, "Eyelashes"));
         Set(view, "shirt", FindRenderer(model.transform, "SHIRT"));
         Set(view, "shoes", FindRenderer(model.transform, "SHOES"));
 

@@ -31,7 +31,7 @@ public class CharacterAppearanceTests
         Assert.IsFalse(CharacterAppearance.TryDecode(Array.Empty<byte>(), out _));
         Assert.IsFalse(CharacterAppearance.TryDecode(wrongVersion, out _));
         Assert.IsFalse(CharacterAppearance.TryDecode(wrongLength, out _));
-        Assert.IsFalse(CharacterAppearance.TryDecode(new byte[200], out _));
+        Assert.IsFalse(CharacterAppearance.TryDecode(new byte[CharacterAppearance.MaxEncodedLength + 1], out _));
     }
 
     [Test]
@@ -53,6 +53,16 @@ public class CharacterAppearanceTests
         Assert.AreEqual(3, decoded.GetChoice(AppearanceChoice.SkinTone));
         Assert.AreEqual(1f, decoded.GetSlider((AppearanceSlider)0));
         Assert.AreEqual(0f, decoded.GetSlider(AppearanceSlider.LegThickness));
+    }
+
+    [Test]
+    public void NewPlayerStartsFromAnUnshapedFace()
+    {
+        CharacterAppearance face = AppearancePresets.CreateDefault();
+
+        for (int i = 0; i < (int)AppearanceSlider.Count; i++)
+            Assert.AreEqual(0f, face.GetSlider((AppearanceSlider)i));
+        Assert.IsTrue(face.Sculpt.IsNeutral);
     }
 
     [Test]
@@ -98,7 +108,7 @@ public class CharacterAppearanceTests
             rig.Apply(new CharacterAppearance());
             string neutral = Describe(body);
 
-            for (int i = 0; i < (int)AppearanceSlider.Count; i++)
+            for (int i = 0; i <= (int)AppearanceSlider.LegThickness; i++)
             {
                 var appearance = new CharacterAppearance();
                 appearance.SetSlider((AppearanceSlider)i, 1f);
