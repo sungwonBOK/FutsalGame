@@ -27,7 +27,9 @@ public partial class LobbyController
 
     public string RoomTitle => activeRoom?.Name ?? "LAN 방";
     public string RoomCode => roomService?.ActiveSession?.Code ?? string.Empty;
-    public string RoomStatus => roomStatus;
+    public string RoomStatus => string.IsNullOrEmpty(roomStatus) && IsInRoom && p2pConnections?.HasRelayedPeer == true
+        ? "직접 연결되지 않는 플레이어와는 방장을 거쳐 연결합니다. 반응이 조금 느릴 수 있습니다."
+        : roomStatus;
     public IReadOnlyList<MpsRoomDefinition> RoomList => roomList;
     public IReadOnlyList<TeamSlot> RoomSlots => visibleSlots ??= SnapshotSlots();
     public bool IsRoomBusy => roomBusy;
@@ -392,7 +394,7 @@ public partial class LobbyController
         }
     }
 
-    private MpsSessionRoomService GetRoomService() => roomService ??= new MpsSessionRoomService($"frontend-v3-{Application.version}");
+    private MpsSessionRoomService GetRoomService() => roomService ??= new MpsSessionRoomService($"frontend-v4-{Application.version}");
 
     private static string DescribeRoomError(Exception error, bool joiningByCode = false)
     {

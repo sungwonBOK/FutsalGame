@@ -4,6 +4,10 @@ using System.Collections.Generic;
 public sealed class P2pConnectionAttempt
 {
     private const float OperationTimeoutSeconds = 15f;
+    // 경기 중에는 이동 정보가 초당 20번 오므로, 이만큼 조용하면 끊긴 것으로 본다.
+    private const float SilenceTimeoutSeconds = 3f;
+    // 이 화면이 잠깐 멈췄다 돌아온 시간을 상대의 침묵으로 세지 않는다.
+    private const float MaxSilenceStepSeconds = 0.25f;
     private const string GameplayChannelLabel = "gameplay-v1";
 
     private readonly P2pSessionKey session;
@@ -17,6 +21,8 @@ public sealed class P2pConnectionAttempt
     private IRealtimeDataChannel gameplayChannel;
     private float operationStartedAt;
     private float currentTimeSeconds;
+    private float silentSeconds;
+    private bool hasReceivedGameplay;
     private string operationName;
     private bool hasRemoteDescription;
     private bool disposed;
@@ -120,7 +126,14 @@ public sealed class P2pConnectionAttempt
 
     public void Tick(float nowSeconds)
     {
+        float elapsedSeconds = nowSeconds - currentTimeSeconds;
         currentTimeSeconds = nowSeconds;
+        if (State == P2pAttemptState.Open)
+        {
+            TickSilence(elapsedSeconds);
+            return;
+        }
+
         if (State == P2pAttemptState.Connecting && gameplayChannel?.IsOpen == true)
         {
             HandleChannelOpened();
@@ -144,6 +157,20 @@ public sealed class P2pConnectionAttempt
         DisposePeer();
         inbox.Remove(session);
         Transition(P2pAttemptState.Closed, "stopped", "stop", reason);
+    }
+
+    /// <summary>상대가 이미 이 직접 연결을 포기했음을 알았을 때, 이쪽도 끝낸다.</summary>
+    public void Abandon(string reason) => Fail("direct connection", reason);
+
+    private void TickSilence(float elapsedSeconds)
+    {
+        // 대기실에서는 주고받는 데이터가 없으므로, 경기 데이터가 한 번이라도 온 뒤부터 센다.
+        if (!hasReceivedGameplay)
+            return;
+
+        silentSeconds += Math.Min(elapsedSeconds, MaxSilenceStepSeconds);
+        if (silentSeconds >= SilenceTimeoutSeconds)
+            Fail("receiving gameplay", "no gameplay data arrived");
     }
 
     private void CompleteOfferCreated(RealtimeOperationResult result)
@@ -290,8 +317,12 @@ public sealed class P2pConnectionAttempt
 
     private void HandleGameplayMessage(byte[] payload)
     {
-        if (!IsTerminal && payload != null)
-            GameplayMessageReceived?.Invoke(payload);
+        if (IsTerminal || payload == null)
+            return;
+
+        hasReceivedGameplay = true;
+        silentSeconds = 0f;
+        GameplayMessageReceived?.Invoke(payload);
     }
 
     private void HandleTransportState(string state)
