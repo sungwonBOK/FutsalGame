@@ -207,23 +207,23 @@ public sealed class DirectP2pCombatSync : MonoBehaviour
                 if (isFromThisRemotePlayer && message.Resolution == P2pCombatResolution.Block)
                     presentation?.TryPresent(new P2pPresentationRequest(message.ActionId, P2pPresentationAction.Block, message.Origin));
                 if (IsLocalHumanPlayer() && !IsRetained(message.ActionId))
-                    ReceiveInteractionResult(message);
+                    ReceiveInteractionResult(message, senderPeerId);
                 break;
             case P2pCombatMessageKind.ActionCancel:
                 if (isFromThisRemotePlayer)
                     presentation?.TryCancel(message.ActionId);
                 break;
             case P2pCombatMessageKind.GrabStarted:
-                if (IsLocalHumanPlayer() && message.ActionKind == CombatActionKind.Grab)
+                if (IsGrabHolder(message, senderPeerId) && message.ActionKind == CombatActionKind.Grab)
                 {
-                    Receiver?.BeginGrabWithRemote();
+                    Receiver?.BeginGrabOn(senderPeerId);
                     activeGrabId = message.ActionId;
                 }
                 break;
             case P2pCombatMessageKind.GrabReleased:
-                if (IsLocalHumanPlayer() && message.ActionId == activeGrabId)
+                if (IsGrabHolder(message, senderPeerId) && message.ActionId == activeGrabId)
                 {
-                    Receiver?.ReleaseGrabWithRemote();
+                    Receiver?.ReleaseGrab();
                     activeGrabId = 0;
                 }
                 break;
@@ -246,20 +246,23 @@ public sealed class DirectP2pCombatSync : MonoBehaviour
 
         if (!testingConfigured && request.ActionKind == CombatActionKind.Grab && resolution == P2pCombatResolution.Hit)
         {
-            activeGrabId = request.ActionId;
+            // 잡은 사람이 놓았다고 알리면 그 사람의 캐릭터에서 찾아 풀 수 있게 기억해 둔다.
+            if (NetworkCombatReceiver.TryFindHuman(senderPeerId, out NetworkPlayerAgent holder)
+                && holder.TryGetComponent(out DirectP2pCombatSync holderSync))
+                holderSync.activeGrabId = request.ActionId;
             TryBroadcast(new P2pCombatMessage(P2pCombatMessageKind.GrabStarted, request.ActionId, nextSequence++,
-                request.ActionKind, resolution, request.Origin, request.Direction));
+                request.ActionKind, resolution, request.Origin, request.Direction, attackerId: senderPeerId));
         }
         return true;
     }
 
-    private void ReceiveInteractionResult(P2pCombatMessage result)
+    private void ReceiveInteractionResult(P2pCombatMessage result, ulong defenderPeerId)
     {
         if (!IsLocalHumanPlayer() || !pendingActions.Remove(result.ActionId))
             return;
         Retain(result.ActionId);
         presentation?.MarkResolved(result.ActionId);
-        Receiver?.PlayResultPresentation(result.ActionKind, result.Resolution, result.Origin, result.Direction);
+        Receiver?.PlayResultPresentation(defenderPeerId, result.ActionKind, result.Resolution, result.Origin, result.Direction);
     }
 
     private bool TryBroadcast(P2pCombatMessage message)
@@ -279,6 +282,8 @@ public sealed class DirectP2pCombatSync : MonoBehaviour
     private bool IsHumanMatchPlayer() => testingConfigured || playerAgent != null && playerAgent.IsSpawned && !playerAgent.IsAIControlled;
     private bool IsLocalHumanPlayer() => testingConfigured ? isLocalHuman : IsHumanMatchPlayer() && playerAgent.IsLocalHumanPlayer;
     private bool IsRemoteHumanPlayer() => !testingConfigured && IsHumanMatchPlayer() && !playerAgent.IsLocalHumanPlayer;
+    private bool IsGrabHolder(P2pCombatMessage message, ulong senderPeerId) =>
+        !testingConfigured && IsHumanMatchPlayer() && playerAgent.OwnerClientId == P2pGrabPolicy.GetHolder(message, senderPeerId);
     private bool IsRetained(uint actionId) => retainedIds.TryGetValue(actionId, out float expiresAt) && Time.time < expiresAt;
     private void Retain(uint actionId) => retainedIds[actionId] = Time.time + ResolvedIdRetentionSeconds;
 

@@ -12,6 +12,12 @@ public static class NgoGameplayRelayPolicy
     public static bool CanSend(ulong localPeerId, ulong recipientId, byte[] payload) =>
         recipientId != localPeerId && payload != null && payload.Length > 0 && payload.Length <= MaxPayloadBytes;
 
+    /// <summary>
+    /// 이동 정보는 곧 새 값이 오고 받는 쪽이 순서를 확인하므로 다시 보내지 않는다.
+    /// 재전송이 쌓여 같은 연결을 쓰는 경기 시작·점수 메시지를 늦추지 않게 한다. 나머지는 순서대로, 빠짐없이 보낸다.
+    /// </summary>
+    public static bool CanBeLost(byte[] payload) => payload[0] == (byte)GameplayPacketType.MovementSnapshot;
+
     /// <summary>방장이 받은 메시지를 처리해도 되는지. 보낸 사람을 속였거나 받을 사람이 방에 없으면 버린다.</summary>
     public static bool CanHostAccept(ulong transportSenderId, ulong hostId, ulong senderId, ulong recipientId,
         IReadOnlyCollection<ulong> connectedPeerIds)
@@ -109,8 +115,10 @@ public sealed class NgoGameplayRelay : IPeerGameplayRelay
             writer.WriteValueSafe(recipientId);
             writer.WriteValueSafe((ushort)payload.Length);
             writer.WriteBytesSafe(payload);
-            // 직접 채널과 똑같이 순서대로, 빠짐없이 전달한다.
-            networkManager.CustomMessagingManager.SendNamedMessage(MessageName, nextHop, writer, NetworkDelivery.ReliableSequenced);
+            NetworkDelivery delivery = NgoGameplayRelayPolicy.CanBeLost(payload)
+                ? NetworkDelivery.Unreliable
+                : NetworkDelivery.ReliableSequenced;
+            networkManager.CustomMessagingManager.SendNamedMessage(MessageName, nextHop, writer, delivery);
             return true;
         }
         catch (Exception)

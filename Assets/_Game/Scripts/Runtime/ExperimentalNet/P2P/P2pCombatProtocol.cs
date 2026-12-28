@@ -27,6 +27,8 @@ public readonly struct P2pCombatMessage
     public P2pCombatResolution Resolution { get; }
     public Vector3 Origin { get; }
     public Vector3 Direction { get; }
+    /// <summary>GrabStarted에서 잡은 사람. 이 메시지는 잡힌 사람이 모두에게 보내므로 따로 적는다.</summary>
+    public ulong AttackerId { get; }
 
     public P2pCombatMessage(
         P2pCombatMessageKind kind,
@@ -35,7 +37,8 @@ public readonly struct P2pCombatMessage
         CombatActionKind actionKind,
         P2pCombatResolution resolution,
         Vector3 origin,
-        Vector3 direction)
+        Vector3 direction,
+        ulong attackerId = 0)
     {
         Kind = kind;
         ActionId = actionId;
@@ -44,6 +47,7 @@ public readonly struct P2pCombatMessage
         Resolution = resolution;
         Origin = origin;
         Direction = direction;
+        AttackerId = attackerId;
     }
 }
 
@@ -51,8 +55,9 @@ public readonly struct P2pCombatMessage
 public static class P2pCombatCodec
 {
     // 2: 동작 값을 CombatActionKind(0부터)로 통일했다. 예전 빌드의 패킷은 거부한다.
-    private const byte Version = 2;
-    public const int PacketSize = 34;
+    // 3: 잡기 시작에 잡은 사람을 적는다.
+    private const byte Version = 3;
+    public const int PacketSize = 42;
 
     public static bool TryEncode(P2pCombatMessage message, out byte[] payload)
     {
@@ -69,6 +74,7 @@ public static class P2pCombatCodec
         payload[9] = (byte)message.Resolution;
         WriteVector3(payload, 10, message.Origin);
         WriteVector3(payload, 22, message.Direction);
+        Buffer.BlockCopy(BitConverter.GetBytes(message.AttackerId), 0, payload, 34, sizeof(ulong));
         return true;
     }
 
@@ -91,7 +97,8 @@ public static class P2pCombatCodec
         if (!IsKnown(kind) || !IsKnown(actionKind) || !IsKnown(resolution) || actionId == 0 || !IsFinite(origin) || !IsFinite(direction))
             return false;
 
-        message = new P2pCombatMessage(kind, actionId, sequence, actionKind, resolution, origin, direction);
+        message = new P2pCombatMessage(kind, actionId, sequence, actionKind, resolution, origin, direction,
+            BitConverter.ToUInt64(payload, 34));
         return true;
     }
 
@@ -134,6 +141,14 @@ public static class P2pCombatCodec
     private static bool IsKnown(P2pCombatMessageKind value) => value >= P2pCombatMessageKind.ActionStart && value <= P2pCombatMessageKind.ActionCancel;
     private static bool IsKnown(CombatActionKind value) => value <= CombatActionKind.Grab;
     private static bool IsKnown(P2pCombatResolution value) => value >= P2pCombatResolution.Hit && value <= P2pCombatResolution.Evade;
+}
+
+/// <summary>잡기 메시지가 누구의 잡기인지 정한다. 잡는 사람의 캐릭터가 모든 화면에서 잡기를 들고 있는다.</summary>
+public static class P2pGrabPolicy
+{
+    /// <summary>시작은 잡힌 사람이, 놓기는 잡은 사람이 알린다.</summary>
+    public static ulong GetHolder(P2pCombatMessage message, ulong senderPeerId) =>
+        message.Kind == P2pCombatMessageKind.GrabStarted ? message.AttackerId : senderPeerId;
 }
 
 /// <summary>Presentation rules for interaction results received by the attacking peer.</summary>

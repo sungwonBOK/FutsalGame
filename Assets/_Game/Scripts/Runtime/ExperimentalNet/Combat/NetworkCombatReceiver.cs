@@ -113,7 +113,7 @@ public sealed class NetworkCombatReceiver
     public P2pCombatResolution ResolveInteraction(CombatActionKind actionKind, Vector3 attackerOrigin, ulong attackerClientId)
     {
         if (actionKind == CombatActionKind.Grab)
-            return ResolveGrab(attackerOrigin);
+            return ResolveGrab(attackerOrigin, attackerClientId);
 
         if (!CombatHitRules.TryGetProfile(Config, actionKind, out CombatHitProfile profile))
             return P2pCombatResolution.Evade;
@@ -132,7 +132,7 @@ public sealed class NetworkCombatReceiver
     }
 
     // 잡기는 피격 규칙 밖이다. 막기 → 회피 → 잡기 세션 순서만 유지한다.
-    private P2pCombatResolution ResolveGrab(Vector3 attackerOrigin)
+    private P2pCombatResolution ResolveGrab(Vector3 attackerOrigin, ulong attackerClientId)
     {
         if (defense != null && defense.TryBlockAttack(attackerOrigin))
             return P2pCombatResolution.Block;
@@ -143,8 +143,9 @@ public sealed class NetworkCombatReceiver
             return P2pCombatResolution.Evade;
         }
 
-        GrabController attackerGrab = FindRemoteHumanCombatant()?.GetComponent<GrabController>();
-        return attackerGrab != null && attackerGrab.BeginResolvedGrab(state, Config.Grab)
+        return TryFindHuman(attackerClientId, out NetworkPlayerAgent attacker)
+            && attacker.TryGetComponent(out GrabController attackerGrab)
+            && attackerGrab.BeginResolvedGrab(state, Config.Grab)
             ? P2pCombatResolution.Hit
             : P2pCombatResolution.Evade;
     }
@@ -152,7 +153,7 @@ public sealed class NetworkCombatReceiver
     // ---------------- 직접 P2P: 연출과 잡기 세션 ----------------
 
     /// <summary>방어자가 보낸 판정 결과를 공격자(이 선수) 화면에 연출하고 게이지를 올린다.</summary>
-    public void PlayResultPresentation(CombatActionKind actionKind, P2pCombatResolution resolution, Vector3 attackerOrigin, Vector3 actionDirection)
+    public void PlayResultPresentation(ulong defenderClientId, CombatActionKind actionKind, P2pCombatResolution resolution, Vector3 attackerOrigin, Vector3 actionDirection)
     {
         if (resolution != P2pCombatResolution.Hit
             || !CombatHitRules.TryGetProfile(Config, actionKind, out CombatHitProfile profile)
@@ -161,15 +162,14 @@ public sealed class NetworkCombatReceiver
             return;
         }
 
-        CharacterState remoteTarget = FindRemoteHumanCombatant();
-        if (remoteTarget == null)
+        if (!TryFindHuman(defenderClientId, out NetworkPlayerAgent defender))
             return;
 
         if (profile.AwardsPower)
             combat.AddPowerLocal(profile.GainSource);
 
         CombatHitRules.GetHitGeometry(
-            remoteTarget.transform.position, attackerOrigin, actionDirection,
+            defender.transform.position, attackerOrigin, actionDirection,
             out Vector3 hitDirection, out Vector3 hitPosition);
         combat.PlayHitPresentationLocal(hitPosition, hitDirection, involvesLocalPlayer: true);
     }
@@ -201,18 +201,15 @@ public sealed class NetworkCombatReceiver
         anim?.CancelActionPose(immediate: cancelStyle == P2pPresentationCancelStyle.Immediate);
     }
 
-    public void BeginGrabWithRemote()
+    /// <summary>이 선수가 해당 플레이어를 잡은 상태로 만든다. 구경하는 화면에서도 같은 두 사람에게 적용한다.</summary>
+    public void BeginGrabOn(ulong heldClientId)
     {
-        CharacterState remoteTarget = FindRemoteHumanCombatant();
-        if (remoteTarget != null)
-            grab?.BeginResolvedGrab(remoteTarget, Config.Grab);
+        if (TryFindHuman(heldClientId, out NetworkPlayerAgent held) && held.TryGetComponent(out CharacterState heldState))
+            grab?.BeginResolvedGrab(heldState, Config.Grab);
     }
 
-    public void ReleaseGrabWithRemote()
-    {
-        GrabController remoteGrab = FindRemoteHumanCombatant()?.GetComponent<GrabController>();
-        remoteGrab?.Release();
-    }
+    /// <summary>이 선수가 하고 있던 잡기를 푼다.</summary>
+    public void ReleaseGrab() => grab?.Release();
 
     // ---------------- 호스트 확인: 피격 보고와 AI 접촉 ----------------
 
@@ -276,17 +273,19 @@ public sealed class NetworkCombatReceiver
         combat.TryResolveConfirmedContact(target, kind);
     }
 
-    private CharacterState FindRemoteHumanCombatant()
+    /// <summary>해당 클라이언트가 조종하는 사람 선수를 찾는다. AI는 호스트 소유라 제외한다.</summary>
+    public static bool TryFindHuman(ulong clientId, out NetworkPlayerAgent human)
     {
-        NetworkPlayerAgent[] agents = Object.FindObjectsOfType<NetworkPlayerAgent>();
-        foreach (NetworkPlayerAgent candidate in agents)
+        foreach (NetworkPlayerAgent candidate in Object.FindObjectsOfType<NetworkPlayerAgent>())
         {
-            if (candidate == null || candidate == agent || candidate.IsOwner || candidate.IsAIControlled)
-                continue;
-
-            return candidate.GetComponent<CharacterState>();
+            if (candidate.IsSpawned && !candidate.IsAIControlled && candidate.OwnerClientId == clientId)
+            {
+                human = candidate;
+                return true;
+            }
         }
 
-        return null;
+        human = null;
+        return false;
     }
 }

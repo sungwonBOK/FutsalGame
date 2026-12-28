@@ -169,6 +169,14 @@ public sealed class P2pHostRelayTests
         Assert.That(NgoGameplayRelayPolicy.CanSend(1, 2, new byte[0]), Is.False);
     }
 
+    [TestCase(GameplayPacketType.MovementSnapshot, true)]
+    [TestCase(GameplayPacketType.Combat, false)]
+    public void OnlyMovementMayBeLost(GameplayPacketType type, bool expected)
+    {
+        Assert.That(GameplayPacketCodec.TryEncode(new GameplayPacket(type, new byte[] { 1 }), out byte[] frame), Is.True);
+        Assert.That(NgoGameplayRelayPolicy.CanBeLost(frame), Is.EqualTo(expected));
+    }
+
     private void Open(ulong peerId)
     {
         FakeRealtimeDataChannel channel = peers[peerId].CreatedChannels[0];
