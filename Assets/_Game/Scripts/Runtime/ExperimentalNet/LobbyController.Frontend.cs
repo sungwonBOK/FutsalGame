@@ -293,6 +293,12 @@ public partial class LobbyController
     private bool IsGameplayConnectionReady() => p2pConnections?.IsMeshOpen == true
         && p2pParticipantClientIds.Count == ConnectedPlayers && AreAllP2pParticipantsMeshReady();
 
+    /// <summary>
+    /// Relay WebSocket은 화면이 멈춘 동안 쌓인 패킷이 이 큐를 넘치면 로그 없이 연결을 닫는다.
+    /// 기본값 128은 방장이 1초 안팎만 멈춰도 넘칠 수 있어 넉넉하게 잡는다.
+    /// </summary>
+    private const int OnlinePacketQueueSize = 4096;
+
     private async Task<bool> EnterOnlineRoomAsync(Func<Task<MpsRoomDefinition>> enter, string pendingMessage, bool joiningByCode = false)
     {
         if (roomBusy || IsInRoom || practiceStarted)
@@ -316,6 +322,7 @@ public partial class LobbyController
             NetworkConnectionReporter.Instance?.Clear();
             usesMpsRelaySession = true;
             transport.UseWebSockets = true;
+            transport.MaxPacketQueueSize = OnlinePacketQueueSize;
             MpsRoomDefinition joined = await enter();
             roomStatus = "방에 연결하는 중입니다…";
             await WaitForRoomConnectionAsync(network);
@@ -478,6 +485,7 @@ public partial class LobbyController
 
         usesMpsRelaySession = false;
         transport.UseWebSockets = false;
+        transport.MaxPacketQueueSize = UnityTransport.InitialMaxPacketQueueSize;
         transport.SetConnectionData(host ? "127.0.0.1" : ipAddress.Trim(), port, "0.0.0.0");
         bool started = host ? network.StartHost() : network.StartClient();
         roomStatus = started ? "Connecting…" : "Could not start the LAN connection.";
