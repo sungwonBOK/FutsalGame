@@ -177,6 +177,57 @@ public sealed class P2pHostRelayTests
         Assert.That(NgoGameplayRelayPolicy.CanBeLost(frame), Is.EqualTo(expected));
     }
 
+    [Test]
+    public void MovementUsesItsOwnChannelOnceItIsOpen()
+    {
+        mesh.Configure("room-a", 1, new[] { 1UL, 2UL });
+        Open(2);
+        byte[] movement = { (byte)GameplayPacketType.MovementSnapshot, 1 };
+        byte[] combat = { (byte)GameplayPacketType.Combat, 1 };
+
+        mesh.TrySendGameplayTo(2, movement);
+        peers[2].MovementChannel.IsOpen = true;
+        mesh.TrySendGameplayTo(2, movement);
+        mesh.TrySendGameplayTo(2, combat);
+
+        Assert.That(peers[2].CreatedChannels[0].SentCount, Is.EqualTo(2), "열리기 전의 이동과 전투");
+        Assert.That(peers[2].MovementChannel.SentCount, Is.EqualTo(1));
+        int received = 0;
+        mesh.GameplayPayloadReceived += (_, _) => received++;
+        peers[2].MovementChannel.RaiseMessage(movement);
+        Assert.That(received, Is.EqualTo(1));
+    }
+
+    [Test]
+    public void TheAnsweringSideAcceptsBothChannelsInAnyOrder()
+    {
+        mesh.Configure("room-a", 9, new[] { 2UL, 9UL });
+        FakeRealtimeDataChannel movement = new FakeRealtimeDataChannel("movement-v1") { IsOpen = true };
+        FakeRealtimeDataChannel gameplay = new FakeRealtimeDataChannel("gameplay-v1") { IsOpen = true };
+
+        peers[2].RaiseDataChannel(movement);
+        Assert.That(mesh.IsMeshOpen, Is.False);
+        peers[2].RaiseDataChannel(gameplay);
+        gameplay.RaiseOpened();
+
+        Assert.That(mesh.IsMeshOpen, Is.True);
+        Assert.That(mesh.TrySendGameplayTo(2, new byte[] { (byte)GameplayPacketType.MovementSnapshot }), Is.True);
+        Assert.That(movement.SentCount, Is.EqualTo(1));
+    }
+
+    [Test]
+    public void RelayedMovementIsThinnedPerRecipient()
+    {
+        RelayedMovementLimiter limiter = new RelayedMovementLimiter();
+        int passed = 0;
+        for (int i = 0; i < 50; i++)
+            if (limiter.TryPass(2, i * 0.02f))
+                passed++;
+
+        Assert.That(passed, Is.EqualTo(25));
+        Assert.That(limiter.TryPass(3, 0.98f), Is.True, "다른 상대는 따로 센다.");
+    }
+
     private void Open(ulong peerId)
     {
         FakeRealtimeDataChannel channel = peers[peerId].CreatedChannels[0];

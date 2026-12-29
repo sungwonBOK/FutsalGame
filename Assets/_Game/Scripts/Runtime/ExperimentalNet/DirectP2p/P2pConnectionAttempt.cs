@@ -4,11 +4,12 @@ using System.Collections.Generic;
 public sealed class P2pConnectionAttempt
 {
     private const float OperationTimeoutSeconds = 15f;
-    // 경기 중에는 이동 정보가 초당 20번 오므로, 이만큼 조용하면 끊긴 것으로 본다.
+    // 경기 중에는 이동 정보가 초당 수십 번 오므로, 이만큼 조용하면 끊긴 것으로 본다.
     private const float SilenceTimeoutSeconds = 3f;
     // 이 화면이 잠깐 멈췄다 돌아온 시간을 상대의 침묵으로 세지 않는다.
     private const float MaxSilenceStepSeconds = 0.25f;
     private const string GameplayChannelLabel = "gameplay-v1";
+    private const string MovementChannelLabel = "movement-v1";
 
     private readonly P2pSessionKey session;
     private readonly ulong localPeerId;
@@ -19,6 +20,8 @@ public sealed class P2pConnectionAttempt
     private readonly Queue<string> pendingCandidates = new Queue<string>();
 
     private IRealtimeDataChannel gameplayChannel;
+    // 이동 정보 전용. 아직 열리지 않았거나 없으면 gameplayChannel로 보낸다.
+    private IRealtimeDataChannel movementChannel;
     private float operationStartedAt;
     private float currentTimeSeconds;
     private float silentSeconds;
@@ -76,6 +79,7 @@ public sealed class P2pConnectionAttempt
         }
 
         AttachGameplayChannel(gameplayChannel);
+        AttachMovementChannel(peerConnection.CreateUnreliableChannel(MovementChannelLabel));
         BeginOperation(P2pAttemptState.CreatingOffer, "creating offer", nowSeconds, peerConnection.CreateOffer, CompleteOfferCreated);
         DrainInbox(nowSeconds);
     }
@@ -152,6 +156,17 @@ public sealed class P2pConnectionAttempt
             Fail(operationName, "operation timed out");
         else if (State == P2pAttemptState.Connecting)
             Fail("opening channel", "peer negotiation timed out");
+    }
+
+    public bool TrySend(byte[] payload)
+    {
+        if (State != P2pAttemptState.Open || gameplayChannel == null)
+            return false;
+
+        // 이동 정보 하나를 잃었다고 뒤의 이동과 전투가 다시 보내기를 기다리지 않게 따로 보낸다.
+        bool useMovementChannel = movementChannel?.IsOpen == true && NgoGameplayRelayPolicy.CanBeLost(payload);
+        (useMovementChannel ? movementChannel : gameplayChannel).Send(payload);
+        return true;
     }
 
     public void Stop(string reason)
@@ -285,6 +300,12 @@ public sealed class P2pConnectionAttempt
 
     private void HandleDataChannel(IRealtimeDataChannel channel)
     {
+        if (!IsTerminal && !isOfferer && movementChannel == null && channel?.Label == MovementChannelLabel)
+        {
+            AttachMovementChannel(channel);
+            return;
+        }
+
         if (IsTerminal || isOfferer || gameplayChannel != null || channel == null || channel.Label != GameplayChannelLabel)
         {
             Fail("receiving data channel", "unexpected data channel");
@@ -299,6 +320,15 @@ public sealed class P2pConnectionAttempt
     {
         channel.Opened += HandleChannelOpened;
         channel.Closed += HandleChannelClosed;
+        channel.MessageReceived += HandleGameplayMessage;
+    }
+
+    private void AttachMovementChannel(IRealtimeDataChannel channel)
+    {
+        if (channel == null)
+            return;
+
+        movementChannel = channel;
         channel.MessageReceived += HandleGameplayMessage;
     }
 
@@ -379,6 +409,13 @@ public sealed class P2pConnectionAttempt
             gameplayChannel.MessageReceived -= HandleGameplayMessage;
             gameplayChannel.Dispose();
             gameplayChannel = null;
+        }
+
+        if (movementChannel != null)
+        {
+            movementChannel.MessageReceived -= HandleGameplayMessage;
+            movementChannel.Dispose();
+            movementChannel = null;
         }
 
         peerConnection.LocalCandidateReady -= HandleLocalCandidate;

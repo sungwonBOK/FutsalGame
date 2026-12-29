@@ -38,4 +38,6 @@ public interface IRealtimePeerConnection : IDisposable
     void SetRemoteDescription(string sdp, bool isOffer, Action<RealtimeOperationResult> completed);
     bool TryAddIceCandidate(string candidate, out string reason);
     IRealtimeDataChannel CreateOrderedReliableChannel(string label);
+    /// <summary>잃어버린 것을 다시 보내지 않고, 늦은 것을 기다리지도 않는 채널.</summary>
+    IRealtimeDataChannel CreateUnreliableChannel(string label);
 }

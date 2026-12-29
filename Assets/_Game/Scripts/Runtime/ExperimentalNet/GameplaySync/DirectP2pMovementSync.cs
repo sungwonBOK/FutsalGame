@@ -4,8 +4,7 @@ using Unity.Netcode.Components;
 [DisallowMultipleComponent]
 public sealed class DirectP2pMovementSync : MonoBehaviour
 {
-    private const float SnapshotIntervalSeconds = 1f / 20f;
-    private const float RemoteInterpolationSpeed = 12f;
+    private const float SnapshotIntervalSeconds = 1f / 50f;
 
     private readonly P2pRemoteSnapshotBuffer remoteSnapshots = new P2pRemoteSnapshotBuffer();
     private IGameplayTransport transport;
@@ -17,6 +16,7 @@ public sealed class DirectP2pMovementSync : MonoBehaviour
     private bool testingConfigured;
     private ushort nextSequence;
     private float nextSnapshotAt;
+    private float latestReceivedAt;
     private Vector3 remotePlanarVelocity;
 
     public P2pRemoteSnapshotBuffer RemoteSnapshots => remoteSnapshots;
@@ -45,7 +45,8 @@ public sealed class DirectP2pMovementSync : MonoBehaviour
             ngoTransform.enabled = !useDirect;
 
         if (useDirect && isLocalHuman)
-            TickLocalForTesting(Time.time, transform.position, transform.eulerAngles.y);
+            TickLocalForTesting(Time.time, transform.position, transform.eulerAngles.y,
+                body != null ? body.linearVelocity : Vector3.zero);
     }
 
     private void FixedUpdate()
@@ -58,7 +59,7 @@ public sealed class DirectP2pMovementSync : MonoBehaviour
 
         Vector3 previous = transform.position;
         P2pSnapshotPresentation.Step(previous, transform.eulerAngles.y, remoteSnapshots.Latest,
-            RemoteInterpolationSpeed * Time.fixedDeltaTime, out Vector3 position, out float yawDegrees);
+            Time.time - latestReceivedAt, Time.fixedDeltaTime, out Vector3 position, out float yawDegrees);
         Vector3 displacement = position - previous;
         displacement.y = 0f;
         remotePlanarVelocity = displacement / Time.fixedDeltaTime;
@@ -82,13 +83,14 @@ public sealed class DirectP2pMovementSync : MonoBehaviour
         ConfigureTransport(transport);
     }
 
-    public bool TickLocalForTesting(float nowSeconds, Vector3 position, float yawDegrees)
+    public bool TickLocalForTesting(float nowSeconds, Vector3 position, float yawDegrees, Vector3 velocity = default)
     {
         if (!isLocalHuman || transport == null || !transport.IsReady || nowSeconds < nextSnapshotAt)
             return false;
 
-        nextSnapshotAt = nowSeconds + SnapshotIntervalSeconds;
-        if (!P2pSnapshotCodec.TryEncode(new P2pPlayerSnapshot(nextSequence++, position, yawDegrees), out byte[] payload))
+        // 프레임 간격과 맞지 않아도 평균 간격이 유지되게 예정 시각에서 이어 센다.
+        nextSnapshotAt = Mathf.Max(nextSnapshotAt + SnapshotIntervalSeconds, nowSeconds);
+        if (!P2pSnapshotCodec.TryEncode(new P2pPlayerSnapshot(nextSequence++, position, yawDegrees, velocity), out byte[] payload))
             return false;
 
         return transport.TryBroadcast(new GameplayPacket(GameplayPacketType.MovementSnapshot, payload));
@@ -113,7 +115,8 @@ public sealed class DirectP2pMovementSync : MonoBehaviour
             || !P2pSnapshotCodec.TryDecode(packet.Payload, out P2pPlayerSnapshot snapshot))
             return;
 
-        remoteSnapshots.TryAccept(snapshot);
+        if (remoteSnapshots.TryAccept(snapshot))
+            latestReceivedAt = Time.time;
     }
 
     private void OnDisable()

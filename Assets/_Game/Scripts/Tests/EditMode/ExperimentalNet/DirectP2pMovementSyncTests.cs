@@ -6,7 +6,7 @@ using UnityEngine;
 public sealed class DirectP2pMovementSyncTests
 {
     [Test]
-    public void LocalHuman_EmitsMovementSnapshotsAtTwentyHz()
+    public void LocalHuman_EmitsMovementSnapshotsAtFiftyHzEvenWhenFramesDoNotLineUp()
     {
         GameObject gameObject = new GameObject("movement-test");
         try
@@ -17,8 +17,11 @@ public sealed class DirectP2pMovementSyncTests
 
             Assert.That(sync.TickLocalForTesting(0f, new Vector3(1f, 0f, 2f), 30f), Is.True);
             Assert.That(sync.TickLocalForTesting(0.01f, new Vector3(2f, 0f, 2f), 40f), Is.False);
-            Assert.That(sync.TickLocalForTesting(0.05f, new Vector3(3f, 0f, 2f), 50f), Is.True);
+            Assert.That(sync.TickLocalForTesting(0.02f, new Vector3(3f, 0f, 2f), 50f), Is.True);
             Assert.That(transport.BroadcastPackets, Has.Count.EqualTo(2));
+            for (int frame = 1; frame <= 60; frame++)
+                sync.TickLocalForTesting(0.02f + frame / 60f, Vector3.zero, 0f);
+            Assert.That(transport.BroadcastPackets, Has.Count.InRange(50, 53));
             Assert.That(transport.BroadcastPackets[0].Type, Is.EqualTo(GameplayPacketType.MovementSnapshot));
         }
         finally

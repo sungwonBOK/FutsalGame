@@ -40,6 +40,9 @@ public sealed class FakeRealtimePeerConnection : IRealtimePeerConnection
         return channel;
     }
 
+    public FakeRealtimeDataChannel MovementChannel { get; private set; }
+    public IRealtimeDataChannel CreateUnreliableChannel(string label) => MovementChannel = new FakeRealtimeDataChannel(label);
+
     public void CompleteCreateOffer(string sdp) => createOfferCompleted(RealtimeOperationResult.Success(sdp));
     public void FailCreateOffer(string reason) => createOfferCompleted(RealtimeOperationResult.Failure(reason));
     public void CompleteCreateAnswer(string sdp) => createAnswerCompleted(RealtimeOperationResult.Success(sdp));
@@ -64,7 +67,8 @@ public sealed class FakeRealtimeDataChannel : IRealtimeDataChannel
         Label = label;
     }
 
-    public void Send(byte[] payload) { }
+    public int SentCount { get; private set; }
+    public void Send(byte[] payload) => SentCount++;
     public void RaiseOpened() => Opened?.Invoke();
     public void RaiseClosed() => Closed?.Invoke();
     public void RaiseMessage(byte[] payload) => MessageReceived?.Invoke(payload);

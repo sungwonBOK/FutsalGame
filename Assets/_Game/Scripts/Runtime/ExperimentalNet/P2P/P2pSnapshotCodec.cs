@@ -6,22 +6,25 @@ public readonly struct P2pPlayerSnapshot
     public ushort Sequence { get; }
     public Vector3 Position { get; }
     public float YawDegrees { get; }
+    /// <summary>수평 속도. 다음 정보가 올 때까지 위치를 예측하는 데 쓴다. y는 항상 0이다.</summary>
+    public Vector3 PlanarVelocity { get; }
 
-    public P2pPlayerSnapshot(ushort sequence, Vector3 position, float yawDegrees)
+    public P2pPlayerSnapshot(ushort sequence, Vector3 position, float yawDegrees, Vector3 planarVelocity = default)
     {
         Sequence = sequence;
         Position = position;
         YawDegrees = yawDegrees;
+        PlanarVelocity = new Vector3(planarVelocity.x, 0f, planarVelocity.z);
     }
 }
 
 public static class P2pSnapshotCodec
 {
-    public const int PacketSize = sizeof(ushort) + (sizeof(float) * 4);
+    public const int PacketSize = sizeof(ushort) + (sizeof(float) * 6);
 
     public static bool TryEncode(P2pPlayerSnapshot snapshot, out byte[] payload)
     {
-        if (!IsFinite(snapshot.Position) || float.IsNaN(snapshot.YawDegrees) || float.IsInfinity(snapshot.YawDegrees))
+        if (!IsFinite(snapshot.Position) || !IsFinite(snapshot.PlanarVelocity) || float.IsNaN(snapshot.YawDegrees) || float.IsInfinity(snapshot.YawDegrees))
         {
             payload = null;
             return false;
@@ -33,6 +36,8 @@ public static class P2pSnapshotCodec
         WriteFloat(payload, 6, snapshot.Position.y);
         WriteFloat(payload, 10, snapshot.Position.z);
         WriteFloat(payload, 14, snapshot.YawDegrees);
+        WriteFloat(payload, 18, snapshot.PlanarVelocity.x);
+        WriteFloat(payload, 22, snapshot.PlanarVelocity.z);
         return true;
     }
 
@@ -49,11 +54,12 @@ public static class P2pSnapshotCodec
             BitConverter.ToSingle(payload, 6),
             BitConverter.ToSingle(payload, 10));
         float yawDegrees = BitConverter.ToSingle(payload, 14);
+        Vector3 planarVelocity = new Vector3(BitConverter.ToSingle(payload, 18), 0f, BitConverter.ToSingle(payload, 22));
 
-        if (!IsFinite(position) || float.IsNaN(yawDegrees) || float.IsInfinity(yawDegrees))
+        if (!IsFinite(position) || !IsFinite(planarVelocity) || float.IsNaN(yawDegrees) || float.IsInfinity(yawDegrees))
             return false;
 
-        snapshot = new P2pPlayerSnapshot(sequence, position, yawDegrees);
+        snapshot = new P2pPlayerSnapshot(sequence, position, yawDegrees, planarVelocity);
         return true;
     }
 

@@ -78,12 +78,18 @@ public sealed class UnityWebRtcPeerConnection : IRealtimePeerConnection
         return false;
     }
 
-    public IRealtimeDataChannel CreateOrderedReliableChannel(string label)
+    public IRealtimeDataChannel CreateOrderedReliableChannel(string label) =>
+        CreateChannel(label, new RTCDataChannelInit { ordered = true });
+
+    public IRealtimeDataChannel CreateUnreliableChannel(string label) =>
+        CreateChannel(label, new RTCDataChannelInit { ordered = false, maxRetransmits = 0 });
+
+    private IRealtimeDataChannel CreateChannel(string label, RTCDataChannelInit options)
     {
         if (disposed || string.IsNullOrEmpty(label))
             return null;
 
-        return new UnityRealtimeDataChannel(peerConnection.CreateDataChannel(label, new RTCDataChannelInit { ordered = true }));
+        return new UnityRealtimeDataChannel(peerConnection.CreateDataChannel(label, options));
     }
 
     public void Dispose()

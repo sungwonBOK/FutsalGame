@@ -207,11 +207,8 @@ public sealed class P2pMeshController : MonoBehaviour
     {
         if (payload == null)
             return false;
-        if (TryGetOpenLink(peerId, out IRealtimeDataChannel channel))
-        {
-            channel.Send(payload);
+        if (attempts.TryGetValue(peerId, out P2pConnectionAttempt attempt) && attempt.TrySend(payload))
             return true;
-        }
 
         return UsesRelay(peerId) && gameplayRelay.TrySend(peerId, payload);
     }
