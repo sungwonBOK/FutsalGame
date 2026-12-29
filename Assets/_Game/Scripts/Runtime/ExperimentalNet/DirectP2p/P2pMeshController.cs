@@ -57,12 +57,18 @@ public static class P2pMeshRequirements
 /// <summary>
 /// 참가자마다 경기 데이터를 주고받을 경로를 유지한다. 직접 연결을 먼저 시도하고,
 /// 실패하거나 경기 중 끊기면 그 상대만 중계 경로(방장)로 바꾼다. 나머지 직접 연결은 그대로 둔다.
+/// 중계로 주고받는 동안에도 직접 연결을 몇 번 더 시도하고(<see cref="P2pReconnectSchedule"/>), 열리면 되돌아간다.
 /// </summary>
 [DisallowMultipleComponent]
 public sealed class P2pMeshController : MonoBehaviour
 {
     private readonly Dictionary<ulong, P2pConnectionAttempt> attempts = new Dictionary<ulong, P2pConnectionAttempt>();
     private readonly HashSet<ulong> failedPeerCreations = new HashSet<ulong>();
+    // 직접 연결이 한 번이라도 실패한 상대. 다시 열리기 전까지 중계 경로를 쓴다.
+    private readonly HashSet<ulong> directLost = new HashSet<ulong>();
+    private readonly Dictionary<ulong, ushort> attemptNumbers = new Dictionary<ulong, ushort>();
+    private readonly P2pReconnectSchedule reconnects = new P2pReconnectSchedule();
+    private readonly List<ulong> dueReconnects = new List<ulong>();
     private readonly P2pSignalInbox inbox = new P2pSignalInbox();
     private Func<ulong, IRealtimePeerConnection> peerConnectionFactory;
     private IPeerGameplayRelay gameplayRelay;
@@ -138,12 +144,15 @@ public sealed class P2pMeshController : MonoBehaviour
             P2pConnectionAttempt removed = attempts[peerId];
             attempts.Remove(peerId);
             removed.Stop("peer left");
+            directLost.Remove(peerId);
+            attemptNumbers.Remove(peerId);
+            reconnects.Forget(peerId);
         }
 
         foreach (ulong peerId in this.participants)
         {
             if (peerId != localPeerId && !attempts.ContainsKey(peerId) && !failedPeerCreations.Contains(peerId))
-                CreateAttempt(peerId);
+                CreateAttempt(peerId, Time.realtimeSinceStartup);
         }
 
         RefreshMeshState();
@@ -154,11 +163,21 @@ public sealed class P2pMeshController : MonoBehaviour
         if (!configured || !signal.IsValid || signal.RecipientId != localPeerId || signal.Session.RoomId != roomId)
             return false;
 
-        if (attempts.TryGetValue(signal.SenderId, out P2pConnectionAttempt attempt))
-            return attempt.Receive(signal, Time.realtimeSinceStartup);
+        ulong senderId = signal.SenderId;
+        bool startsNewerAttempt = !LeadsReconnect(senderId) && signal.Session.Attempt > AttemptNumberOf(senderId);
+        if (attempts.TryGetValue(senderId, out P2pConnectionAttempt attempt))
+        {
+            if (startsNewerAttempt)
+                attempt = ReplaceAttempt(senderId, signal.Session.Attempt, Time.realtimeSinceStartup);
+            return attempt != null && attempt.Receive(signal, Time.realtimeSinceStartup);
+        }
 
         // The Relay message can arrive before the replicated participant list adds its sender.
-        return !failedPeerCreations.Contains(signal.SenderId) && inbox.TryStore(signal, out _);
+        if (failedPeerCreations.Contains(senderId) || !inbox.TryStore(signal, out _))
+            return false;
+        if (startsNewerAttempt)
+            attemptNumbers[senderId] = signal.Session.Attempt;
+        return true;
     }
 
     public bool TryGetOpenLink(ulong peerId, out IRealtimeDataChannel channel)
@@ -212,17 +231,44 @@ public sealed class P2pMeshController : MonoBehaviour
 
     private void Update()
     {
+        Tick(Time.realtimeSinceStartup);
+    }
+
+    /// <summary>연결 시간 초과를 확인하고, 때가 된 상대에게 직접 연결을 다시 시도한다.</summary>
+    public void Tick(float nowSeconds)
+    {
         if (!configured)
             return;
 
-        float nowSeconds = Time.realtimeSinceStartup;
         foreach (P2pConnectionAttempt attempt in attempts.Values)
             attempt.Tick(nowSeconds);
+
+        reconnects.TakeDue(nowSeconds, dueReconnects);
+        foreach (ulong peerId in dueReconnects)
+            if (attempts.ContainsKey(peerId))
+                ReplaceAttempt(peerId, (ushort)(AttemptNumberOf(peerId) + 1), nowSeconds);
     }
 
-    private void CreateAttempt(ulong peerId)
+    // 두 사람이 동시에 다시 시도하면 서로의 시도를 지우므로, 처음 연결을 제안한 쪽(번호가 작은 쪽)만 다시 시작한다.
+    private bool LeadsReconnect(ulong peerId) => localPeerId < peerId;
+
+    private ushort AttemptNumberOf(ulong peerId) => attemptNumbers.TryGetValue(peerId, out ushort number) ? number : (ushort)0;
+
+    private P2pConnectionAttempt ReplaceAttempt(ulong peerId, ushort attemptNumber, float nowSeconds)
     {
-        if (!P2pSessionKey.TryCreate(roomId, localPeerId, peerId, out P2pSessionKey session, out _))
+        directLost.Add(peerId);
+        P2pConnectionAttempt previous = attempts[peerId];
+        attempts.Remove(peerId);
+        previous.Stop("a newer attempt started");
+        attemptNumbers[peerId] = attemptNumber;
+        CreateAttempt(peerId, nowSeconds);
+        RefreshMeshState();
+        return attempts.TryGetValue(peerId, out P2pConnectionAttempt attempt) ? attempt : null;
+    }
+
+    private void CreateAttempt(ulong peerId, float nowSeconds)
+    {
+        if (!P2pSessionKey.TryCreate(roomId, localPeerId, peerId, out P2pSessionKey session, out _, AttemptNumberOf(peerId)))
             return;
 
         IRealtimePeerConnection connection;
@@ -251,13 +297,23 @@ public sealed class P2pMeshController : MonoBehaviour
         attempt.StateChanged += (state, diagnostic) =>
         {
             if (state == P2pAttemptState.Open)
+            {
                 webRtc?.StartIceDiagnostics();
+                reconnects.Opened(peerId, wasRelayed: directLost.Remove(peerId), Time.realtimeSinceStartup);
+            }
+            else if (state == P2pAttemptState.Failed)
+            {
+                Debug.Log($"[P2P] local={localPeerId} peer={peerId} attempt={attempt.AttemptNumber} candidates {attempt.CandidateSummary}", this);
+                directLost.Add(peerId);
+                if (LeadsReconnect(peerId))
+                    reconnects.Failed(peerId, Time.realtimeSinceStartup);
+            }
 
             RefreshMeshState();
             PeerStateChanged?.Invoke(peerId, state, diagnostic);
         };
         attempts.Add(peerId, attempt);
-        attempt.Start(Time.realtimeSinceStartup);
+        attempt.Start(nowSeconds);
     }
 
     private void RefreshMeshState()
@@ -283,8 +339,7 @@ public sealed class P2pMeshController : MonoBehaviour
         IsMeshOpen = P2pMeshRequirements.IsOpen(localPeerId, participants, reachablePeers);
     }
 
-    private bool HasDirectFailed(ulong peerId) => failedPeerCreations.Contains(peerId)
-        || attempts.TryGetValue(peerId, out P2pConnectionAttempt attempt) && attempt.State == P2pAttemptState.Failed;
+    private bool HasDirectFailed(ulong peerId) => failedPeerCreations.Contains(peerId) || directLost.Contains(peerId);
 
     private bool UsesRelay(ulong peerId) => gameplayRelay != null && HasDirectFailed(peerId);
 
@@ -294,7 +349,9 @@ public sealed class P2pMeshController : MonoBehaviour
             return;
 
         // 상대는 직접 연결이 실패했을 때만 중계로 보낸다. 이쪽이 아직 모르면 답장이 끊긴 채널로 가므로 같이 바꾼다.
-        if (attempts.TryGetValue(senderId, out P2pConnectionAttempt attempt))
+        // 다시 연결하는 중이거나 방금 다시 열렸을 때 오는 것은 전환 전에 보낸 데이터라 새 연결을 끝내지 않는다.
+        if (attempts.TryGetValue(senderId, out P2pConnectionAttempt attempt) && !directLost.Contains(senderId)
+            && !reconnects.IsSwitchingBack(senderId, Time.realtimeSinceStartup))
             attempt.Abandon("the peer switched to the relay");
         GameplayPayloadReceived?.Invoke(senderId, payload);
     }
@@ -305,6 +362,9 @@ public sealed class P2pMeshController : MonoBehaviour
             attempt.Stop(reason);
         attempts.Clear();
         failedPeerCreations.Clear();
+        directLost.Clear();
+        attemptNumbers.Clear();
+        reconnects.Clear();
     }
 
     private void OnDestroy()

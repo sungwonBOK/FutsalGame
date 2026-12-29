@@ -37,8 +37,9 @@ public sealed class P2pSignalInbox
             sessions.Add(signal.Session, pending);
         }
 
+        // 주소 후보는 일부가 없어도 연결할 수 있지만 연결 제안과 응답은 없으면 안 되므로, 자리가 모자라면 후보부터 버린다.
         while (pending.Signals.Count >= MaxSignalsPerSession || pending.TotalBytes + signalBytes > MaxBytesPerSession)
-            pending.RemoveOldest();
+            pending.RemoveLeastImportant();
 
         pending.Add(signal, signalBytes);
         return true;
@@ -79,7 +80,7 @@ public sealed class P2pSignalInbox
     private sealed class PendingSession
     {
         public readonly LinkedListNode<P2pSessionKey> OrderNode;
-        public readonly Queue<StoredSignal> Signals = new Queue<StoredSignal>();
+        public readonly LinkedList<StoredSignal> Signals = new LinkedList<StoredSignal>();
         public int TotalBytes { get; private set; }
 
         public PendingSession(LinkedListNode<P2pSessionKey> orderNode)
@@ -89,14 +90,19 @@ public sealed class P2pSignalInbox
 
         public void Add(DirectP2pSignal signal, int byteCount)
         {
-            Signals.Enqueue(new StoredSignal(signal, byteCount));
+            Signals.AddLast(new StoredSignal(signal, byteCount));
             TotalBytes += byteCount;
         }
 
-        public void RemoveOldest()
+        public void RemoveLeastImportant()
         {
-            StoredSignal oldest = Signals.Dequeue();
-            TotalBytes -= oldest.ByteCount;
+            LinkedListNode<StoredSignal> removed = Signals.First;
+            while (removed != null && removed.Value.Signal.Kind != DirectP2pSignalKind.Candidate)
+                removed = removed.Next;
+            removed ??= Signals.First;
+
+            TotalBytes -= removed.Value.ByteCount;
+            Signals.Remove(removed);
         }
     }
 

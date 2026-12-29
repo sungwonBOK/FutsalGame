@@ -107,6 +107,22 @@ public sealed class DirectP2pSignalInboxTests
         Assert.That(drained[1].Payload, Is.EqualTo("overflow"));
     }
 
+    [Test]
+    public void Inbox_KeepsTheOfferWhenManyCandidatesArrive()
+    {
+        P2pSessionKey key = CreateSession();
+        P2pSignalInbox inbox = new P2pSignalInbox();
+        inbox.TryStore(CreateSignal(key, DirectP2pSignalKind.Offer, "offer"), out _);
+
+        for (int index = 0; index < 40; index++)
+            inbox.TryStore(CreateSignal(key, DirectP2pSignalKind.Candidate, "candidate-" + index), out _);
+
+        IReadOnlyList<DirectP2pSignal> drained = inbox.Drain(key, 9);
+        Assert.That(drained, Has.Count.EqualTo(32));
+        Assert.That(drained[0].Kind, Is.EqualTo(DirectP2pSignalKind.Offer));
+        Assert.That(drained[31].Payload, Is.EqualTo("candidate-39"));
+    }
+
     private static P2pSessionKey CreateSession()
     {
         Assert.That(P2pSessionKey.TryCreate("room-a", 2, 9, out P2pSessionKey key, out string reason), Is.True, reason);

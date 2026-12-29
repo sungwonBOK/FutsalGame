@@ -3,7 +3,12 @@ using Unity.WebRTC;
 
 public static class WebRtcIceConfiguration
 {
-    private const string StunServerUrl = "stun:stun.l.google.com:19302";
+    // 공인 주소를 알려 주는 무료 서버. 하나가 막히거나 답하지 않아도 연결할 수 있게 운영사가 다른 둘을 쓴다.
+    private static readonly string[] StunServerUrls =
+    {
+        "stun:stun.l.google.com:19302",
+        "stun:stun.cloudflare.com:3478"
+    };
 
     public static RTCConfiguration Lan => new RTCConfiguration
     {
@@ -26,7 +31,7 @@ public static class WebRtcIceConfiguration
     {
         configuration = default;
         error = null;
-        var stun = new RTCIceServer { urls = new[] { StunServerUrl } };
+        var stun = new RTCIceServer { urls = StunServerUrls };
         if (string.IsNullOrWhiteSpace(urls) && string.IsNullOrEmpty(username) && string.IsNullOrEmpty(credential))
         {
             if (forceRelay)

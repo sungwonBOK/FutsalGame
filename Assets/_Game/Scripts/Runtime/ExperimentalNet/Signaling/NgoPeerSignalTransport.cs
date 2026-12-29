@@ -53,8 +53,8 @@ public static class NgoPeerSignalTransportPolicy
 
 public sealed class NgoPeerSignalTransport : IPeerSignalTransport
 {
-    private const string MessageName = "Futsal.DirectP2P.Signal.v1";
-    private const int HeaderBytes = sizeof(ushort) + (sizeof(ulong) * 4) + sizeof(byte) + sizeof(ushort) + (sizeof(byte) * 2) + sizeof(ushort);
+    private const string MessageName = "Futsal.DirectP2P.Signal.v2";
+    private const int HeaderBytes = sizeof(ushort) + (sizeof(ulong) * 4) + sizeof(ushort) + sizeof(byte) + sizeof(ushort) + (sizeof(byte) * 2) + sizeof(ushort);
 
     private readonly NetworkManager networkManager;
     private readonly P2pSignalFrameCodec frameCodec = new P2pSignalFrameCodec();
@@ -148,6 +148,7 @@ public sealed class NgoPeerSignalTransport : IPeerSignalTransport
         writer.WriteBytesSafe(roomBytes);
         writer.WriteValueSafe(frame.Session.LowerPeerId);
         writer.WriteValueSafe(frame.Session.HigherPeerId);
+        writer.WriteValueSafe(frame.Session.Attempt);
         writer.WriteValueSafe(frame.SenderId);
         writer.WriteValueSafe(frame.RecipientId);
         writer.WriteValueSafe((byte)frame.Kind);
@@ -171,6 +172,7 @@ public sealed class NgoPeerSignalTransport : IPeerSignalTransport
             reader.ReadBytesSafe(ref roomBytes, roomLength);
             reader.ReadValueSafe(out ulong lowerPeerId);
             reader.ReadValueSafe(out ulong higherPeerId);
+            reader.ReadValueSafe(out ushort attempt);
             reader.ReadValueSafe(out ulong senderId);
             reader.ReadValueSafe(out ulong recipientId);
             reader.ReadValueSafe(out byte kindValue);
@@ -179,7 +181,7 @@ public sealed class NgoPeerSignalTransport : IPeerSignalTransport
             reader.ReadValueSafe(out byte fragmentCount);
             reader.ReadValueSafe(out ushort payloadLength);
             if (payloadLength == 0 || payloadLength > P2pSignalFrameCodec.MaxFramePayloadBytes
-                || !P2pSessionKey.TryCreate(Encoding.UTF8.GetString(roomBytes), lowerPeerId, higherPeerId, out P2pSessionKey session, out _))
+                || !P2pSessionKey.TryCreate(Encoding.UTF8.GetString(roomBytes), lowerPeerId, higherPeerId, out P2pSessionKey session, out _, attempt))
                 return false;
             byte[] payload = new byte[payloadLength];
             reader.ReadBytesSafe(ref payload, payloadLength);

@@ -39,7 +39,8 @@ public sealed class IceConfigurationTests
             out RTCConfiguration configuration, out string error), Is.True, error);
         Assert.That(configuration.iceTransportPolicy, Is.EqualTo(RTCIceTransportPolicy.All));
         Assert.That(configuration.iceServers, Has.Length.EqualTo(1));
-        Assert.That(configuration.iceServers[0].urls[0], Does.StartWith("stun:"));
+        Assert.That(configuration.iceServers[0].urls, Has.Length.EqualTo(2));
+        Assert.That(configuration.iceServers[0].urls, Has.All.StartsWith("stun:"));
     }
 
     [TestCase(null, null, null, true)]

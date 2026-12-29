@@ -434,7 +434,7 @@ public partial class LobbyController
         }
     }
 
-    private MpsSessionRoomService GetRoomService() => roomService ??= new MpsSessionRoomService($"frontend-v4-{Application.version}");
+    private MpsSessionRoomService GetRoomService() => roomService ??= new MpsSessionRoomService($"frontend-v5-{Application.version}");
 
     private static string DescribeRoomError(Exception error, bool joiningByCode = false)
     {

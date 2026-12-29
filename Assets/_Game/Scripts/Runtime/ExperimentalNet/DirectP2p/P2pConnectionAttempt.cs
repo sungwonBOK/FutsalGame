@@ -26,9 +26,14 @@ public sealed class P2pConnectionAttempt
     private string operationName;
     private bool hasRemoteDescription;
     private bool disposed;
+    private readonly IceCandidateTally localCandidates = new IceCandidateTally();
+    private readonly IceCandidateTally remoteCandidates = new IceCandidateTally();
 
     public P2pAttemptState State { get; private set; } = P2pAttemptState.Idle;
     public IRealtimeDataChannel GameplayChannel => gameplayChannel;
+    public ushort AttemptNumber => session.Attempt;
+    /// <summary>실패 원인을 가리는 데 쓰는 주소 후보 개수. 주소 자체는 담지 않는다.</summary>
+    public string CandidateSummary => $"local({localCandidates}) remote({remoteCandidates})";
 
     public event Action<DirectP2pSignal> SignalProduced;
     public event Action<P2pAttemptState, P2pDiagnosticEvent> StateChanged;
@@ -84,15 +89,15 @@ public sealed class P2pConnectionAttempt
         switch (signal.Kind)
         {
             case DirectP2pSignalKind.Candidate:
+                remoteCandidates.Add(signal.Payload);
                 if (!hasRemoteDescription)
                 {
                     pendingCandidates.Enqueue(signal.Payload);
                     return true;
                 }
 
-                if (!peerConnection.TryAddIceCandidate(signal.Payload, out _))
-                    Fail("applying candidate", "candidate application failed");
-                return !IsTerminal;
+                AddRemoteCandidate(signal.Payload);
+                return true;
 
             case DirectP2pSignalKind.Offer:
                 if (isOfferer || State != P2pAttemptState.Connecting)
@@ -270,13 +275,11 @@ public sealed class P2pConnectionAttempt
 
     private void HandleLocalCandidate(string candidate)
     {
+        // 보낼 수 없는 후보(빈 값 등) 하나 때문에 다른 후보로 될 연결까지 끝내지 않는다.
         if (IsTerminal || !DirectP2pSignal.TryCreate(session, localPeerId, remotePeerId, DirectP2pSignalKind.Candidate, candidate, out DirectP2pSignal signal, out _))
-        {
-            if (!IsTerminal)
-                Fail("creating candidate", "local candidate was invalid");
             return;
-        }
 
+        localCandidates.Add(candidate);
         SignalProduced?.Invoke(signal);
     }
 
@@ -334,13 +337,14 @@ public sealed class P2pConnectionAttempt
     private void ApplyPendingCandidates()
     {
         while (pendingCandidates.Count > 0)
-        {
-            if (!peerConnection.TryAddIceCandidate(pendingCandidates.Dequeue(), out _))
-            {
-                Fail("applying candidate", "candidate application failed");
-                return;
-            }
-        }
+            AddRemoteCandidate(pendingCandidates.Dequeue());
+    }
+
+    // 이 PC가 쓸 수 없는 후보가 섞여 있을 수 있다. 거절된 것만 건너뛰고 나머지로 계속 시도한다.
+    private void AddRemoteCandidate(string candidate)
+    {
+        if (!peerConnection.TryAddIceCandidate(candidate, out _))
+            remoteCandidates.AddRejected();
     }
 
     private void DrainInbox(float nowSeconds)

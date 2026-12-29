@@ -16,6 +16,7 @@ public sealed class FakeRealtimePeerConnection : IRealtimePeerConnection
     public List<FakeRealtimeDataChannel> CreatedChannels { get; } = new List<FakeRealtimeDataChannel>();
     public List<string> AddedCandidates { get; } = new List<string>();
     public int DisposeCount { get; private set; }
+    public string RejectedCandidate { get; set; }
 
     public void CreateOffer(Action<RealtimeOperationResult> completed) => createOfferCompleted = completed;
     public void CreateAnswer(Action<RealtimeOperationResult> completed) => createAnswerCompleted = completed;
@@ -25,6 +26,8 @@ public sealed class FakeRealtimePeerConnection : IRealtimePeerConnection
     public bool TryAddIceCandidate(string candidate, out string reason)
     {
         reason = null;
+        if (candidate == RejectedCandidate)
+            return false;
         AddedCandidates.Add(candidate);
         return true;
     }

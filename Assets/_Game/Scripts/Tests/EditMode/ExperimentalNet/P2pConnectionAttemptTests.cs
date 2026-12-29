@@ -56,6 +56,30 @@ public sealed class P2pConnectionAttemptTests
     }
 
     [Test]
+    public void OneUnusableCandidateDoesNotEndTheAttempt()
+    {
+        P2pConnectionAttempt attempt = CreateAttempt(9, 2, out FakeRealtimePeerConnection peer);
+        List<DirectP2pSignal> produced = new List<DirectP2pSignal>();
+        attempt.SignalProduced += produced.Add;
+        peer.RejectedCandidate = "bad typ host";
+        attempt.Start(0f);
+        attempt.Receive(CreateSignal(2, 9, DirectP2pSignalKind.Candidate, "bad typ host"), 1f);
+        attempt.Receive(CreateSignal(2, 9, DirectP2pSignalKind.Offer, "remote-offer"), 1f);
+        peer.CompleteSetRemote();
+
+        Assert.That(attempt.Receive(CreateSignal(2, 9, DirectP2pSignalKind.Candidate, "bad typ host"), 1f), Is.True);
+        Assert.That(attempt.Receive(CreateSignal(2, 9, DirectP2pSignalKind.Candidate, "good typ srflx"), 1f), Is.True);
+        peer.RaiseCandidate(string.Empty);
+        peer.RaiseCandidate("mine typ host");
+
+        Assert.That(attempt.State, Is.EqualTo(P2pAttemptState.CreatingAnswer));
+        Assert.That(peer.AddedCandidates, Is.EqualTo(new[] { "good typ srflx" }));
+        Assert.That(produced, Has.Count.EqualTo(1));
+        Assert.That(attempt.CandidateSummary, Is.EqualTo(
+            "local(host=1 public=0 turn=0 rejected=0) remote(host=2 public=1 turn=0 rejected=2)"));
+    }
+
+    [Test]
     public void Start_DrainsAnEarlyRemoteOfferFromTheMatchingInboxSession()
     {
         Assert.That(P2pSessionKey.TryCreate("room-a", 2, 9, out P2pSessionKey session, out string sessionReason), Is.True, sessionReason);
