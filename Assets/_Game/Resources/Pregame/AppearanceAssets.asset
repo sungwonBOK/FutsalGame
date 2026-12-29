@@ -20,22 +20,16 @@ MonoBehaviour:
   skinLegs: {fileID: 2800000, guid: 99abe771dde371940b2077c90c251496, type: 3}
   faceHairMask: {fileID: 2800000, guid: 3894dfb69520f2d4b852f12c421e90b2, type: 3}
   faceBrowMask: {fileID: 2800000, guid: 4f284602021a02446a0129fcedbfbbf5, type: 3}
+  faceBrowMaskMore: {fileID: 2800000, guid: 4d37307b3b1e45745a65343827d65717, type: 3}
   torsoHairMask: {fileID: 2800000, guid: 2d2a8390d2b83a94e964ce1cbc3d5b7f, type: 3}
+  faceDetailMask: {fileID: 2800000, guid: 656821199d786f44994260b0f2eece0c, type: 3}
+  faceRelief: {fileID: 2800000, guid: 98e1ac5f104791847b2c2d698e438968, type: 3}
   iris: {fileID: 2800000, guid: 0fa65f96c87fa514aa9845d496b0ce84, type: 3}
-  hairMeshes:
-  - {fileID: 0}
-  - {fileID: 0}
-  - {fileID: -2432090755550338912, guid: f3fb91245a8b2614d88402ae69220996, type: 3}
-  - {fileID: -2432090755550338912, guid: 03e639e752c916841abb68ac75517b75, type: 3}
-  - {fileID: -2432090755550338912, guid: b0dc2aba1fb4e894eb02521ea4a5b451, type: 3}
-  - {fileID: -2432090755550338912, guid: a199fa16a4e75de4b980d426fcfc71a2, type: 3}
-  - {fileID: -2432090755550338912, guid: bde973ffdf6fa354cbe5f2b6c2ccf2a2, type: 3}
-  - {fileID: -2432090755550338912, guid: 9420b7afd3d53d84a85cec10bbfe262a, type: 3}
-  - {fileID: -2432090755550338912, guid: 986bb4b24a990fd4ca071c1a0271fc4f, type: 3}
-  - {fileID: -2432090755550338912, guid: c31d38fdd7ae5844a89c47e714700bce, type: 3}
-  - {fileID: -2432090755550338912, guid: 3fefbe7f87a99024f8f44db873ba1a16, type: 3}
-  - {fileID: -2432090755550338912, guid: db7cf7bba8440ed408cbac5995d62d36, type: 3}
-  - {fileID: -2432090755550338912, guid: 3c5efe776917564448090d954378a94d, type: 3}
+  scalpMap: {fileID: 2800000, guid: 495b7928841b3a841832b1c6ae858999, type: 3}
+  torsoScalpMap: {fileID: 2800000, guid: bfe48dd2aa04a62498f4292d6d7690a7, type: 3}
+  beardMap: {fileID: 2800000, guid: 40b62ab960e8a434b8a0853896cf4522, type: 3}
   hair: {fileID: 2100000, guid: b2bfcb116a764ba44b79ff9f1b7cd48d, type: 2}
+  hairStrands: {fileID: 2800000, guid: 9d09ceef8a28c3c43a297e730112b41b, type: 3}
+  hairCurls: {fileID: 2800000, guid: b0d67cd3514e133408d2e54ade31461d, type: 3}
   shirtBlue: {fileID: 2800000, guid: 835235071d346da4fb086896b979f073, type: 3}
   shirtRed: {fileID: 2800000, guid: 2235f9f24a1149345b20524333142c9b, type: 3}

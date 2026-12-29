@@ -11,11 +11,11 @@ public sealed class NetworkPlayerAppearance : NetworkBehaviour
 {
     private struct Payload : INetworkSerializable, IEquatable<Payload>
     {
-        public FixedList64Bytes<byte> Bytes;
+        public FixedList4096Bytes<byte> Bytes;
 
         public void NetworkSerialize<T>(BufferSerializer<T> serializer) where T : IReaderWriter
         {
-            byte length = (byte)Bytes.Length;
+            ushort length = (ushort)Bytes.Length;
             serializer.SerializeValue(ref length);
             if (length > CharacterAppearance.MaxEncodedLength)
                 throw new OverflowException("Appearance data is too long.");

@@ -25,7 +25,7 @@ public static class AppearanceStorage
             }
             Debug.LogWarning("[AppearanceStorage] 저장된 외형을 읽을 수 없어 기본 외형을 사용합니다.");
         }
-        return AppearancePresets.CreateStarter(0);
+        return AppearancePresets.CreateDefault();
     }
 
     public static void Save(CharacterAppearance appearance)

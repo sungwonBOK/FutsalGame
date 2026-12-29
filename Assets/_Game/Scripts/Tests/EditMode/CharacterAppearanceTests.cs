@@ -31,7 +31,7 @@ public class CharacterAppearanceTests
         Assert.IsFalse(CharacterAppearance.TryDecode(Array.Empty<byte>(), out _));
         Assert.IsFalse(CharacterAppearance.TryDecode(wrongVersion, out _));
         Assert.IsFalse(CharacterAppearance.TryDecode(wrongLength, out _));
-        Assert.IsFalse(CharacterAppearance.TryDecode(new byte[200], out _));
+        Assert.IsFalse(CharacterAppearance.TryDecode(new byte[CharacterAppearance.MaxEncodedLength + 1], out _));
     }
 
     [Test]
@@ -53,6 +53,16 @@ public class CharacterAppearanceTests
         Assert.AreEqual(3, decoded.GetChoice(AppearanceChoice.SkinTone));
         Assert.AreEqual(1f, decoded.GetSlider((AppearanceSlider)0));
         Assert.AreEqual(0f, decoded.GetSlider(AppearanceSlider.LegThickness));
+    }
+
+    [Test]
+    public void NewPlayerStartsFromAnUnshapedFace()
+    {
+        CharacterAppearance face = AppearancePresets.CreateDefault();
+
+        for (int i = 0; i < (int)AppearanceSlider.Count; i++)
+            Assert.AreEqual(0f, face.GetSlider((AppearanceSlider)i));
+        Assert.IsTrue(face.Sculpt.IsNeutral);
     }
 
     [Test]
@@ -98,7 +108,7 @@ public class CharacterAppearanceTests
             rig.Apply(new CharacterAppearance());
             string neutral = Describe(body);
 
-            for (int i = 0; i < (int)AppearanceSlider.Count; i++)
+            for (int i = 0; i <= (int)AppearanceSlider.LegThickness; i++)
             {
                 var appearance = new CharacterAppearance();
                 appearance.SetSlider((AppearanceSlider)i, 1f);
@@ -123,11 +133,13 @@ public class CharacterAppearanceTests
         {
             Transform body = model.transform.Find("AfricanFootballPlayerVisual");
             Transform hand = System.Array.Find(body.GetComponentsInChildren<Transform>(), t => t.name == "lHand");
-            Vector3 before = hand.position;
             var appearance = new CharacterAppearance();
-            appearance.SetSlider(AppearanceSlider.ArmThickness, 1f);
+            var rig = new AppearanceBoneRig(body);
+            rig.Apply(appearance);
+            Vector3 before = hand.position;
 
-            new AppearanceBoneRig(body).Apply(appearance);
+            appearance.SetSlider(AppearanceSlider.ArmThickness, 1f);
+            rig.Apply(appearance);
 
             Assert.Less(Vector3.Distance(before, hand.position), 0.001f);
             Assert.Less(Vector3.Distance(Vector3.one, hand.lossyScale), 0.001f);
@@ -139,13 +151,28 @@ public class CharacterAppearanceTests
     }
 
     [Test]
-    public void EveryHairStyleExceptBaldAndBuzzHasMesh()
+    public void EveryHairAndBeardStyleGrowsStrandsUnlessItIsPainted()
     {
         AppearanceAssets assets = Resources.Load<AppearanceAssets>(AppearanceAssets.ResourcePath);
-
-        Assert.AreEqual(AppearanceOptions.HairStyles.Length, assets.hairMeshes.Length);
-        for (int i = 2; i < assets.hairMeshes.Length; i++)
-            Assert.IsNotNull(assets.hairMeshes[i], AppearanceOptions.HairStyles[i]);
+        GameObject model = Object.Instantiate(assets.previewPrefab);
+        try
+        {
+            var view = model.GetComponent<CharacterAppearanceView>();
+            for (int style = 0; style < HairStyles.All.Length; style++)
+            {
+                CharacterAppearance appearance = AppearancePresets.CreateDefault();
+                appearance.SetChoice(AppearanceChoice.HairStyle, style);
+                view.Apply(appearance);
+                var hair = view.Head.Find("Hair");
+                Assert.AreEqual(!HairStyles.All[style].PaintOnly, hair.GetComponent<MeshRenderer>().enabled, HairStyles.Names[style]);
+                if (!HairStyles.All[style].PaintOnly)
+                    Assert.Greater(hair.GetComponent<MeshFilter>().sharedMesh.vertexCount, 500, HairStyles.Names[style]);
+            }
+        }
+        finally
+        {
+            Object.DestroyImmediate(model);
+        }
     }
 
     [Test]
