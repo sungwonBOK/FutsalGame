@@ -92,6 +92,8 @@ public sealed class AppearanceBoneRig
         new Edit(AppearanceSlider.ShoulderWidth, "*ShldrBend", V(.022f, 0, 0)),
         new Edit(AppearanceSlider.NeckThickness, "neckLower", scale: V(.12f, 0, .12f)),
         new Edit(AppearanceSlider.NeckThickness, HeadBone, scale: V(-.107f, 0, -.107f)),
+        new Edit(AppearanceSlider.ChestSize, "*Pectoral", scale: V(.10f, .08f, .22f)),
+        new Edit(AppearanceSlider.HandSize, "*Hand", scale: V(.12f, .12f, .12f)),
         new Edit(AppearanceSlider.HeadSize, HeadBone, scale: V(.06f, .06f, .06f))
     };
 
@@ -121,7 +123,21 @@ public sealed class AppearanceBoneRig
         new Segment(AppearanceSlider.ChestSize, V(.11f, 0, .18f), "chestLower", "chestUpper", "*Collar neckLower"),
         new Segment(AppearanceSlider.ArmThickness, V(.24f, .24f, .24f), "*ShldrBend",
             "*ShldrTwist *ForearmBend *ForearmTwist", "*Hand"),
-        new Segment(AppearanceSlider.LegThickness, V(.22f, 0, .22f), "*ThighBend", "*ThighTwist *Shin", "*Foot")
+        new Segment(AppearanceSlider.LegThickness, V(.22f, 0, .22f), "*ThighBend", "*ThighTwist *Shin", "*Foot"),
+        new Segment(AppearanceSlider.HipSize, V(.12f, 0, .16f), "pelvis", "", "*ThighBend"),
+        new Segment(AppearanceSlider.CalfSize, V(.18f, 0, .18f), "*Shin", "", "*Foot"),
+        new Segment(AppearanceSlider.ForearmSize, V(0, .2f, .2f), "*ForearmBend", "*ForearmTwist", "*Hand")
+    };
+
+    /// <summary>원본 모델은 보디빌더에 가까우므로, 슬라이더 0이 평범한 선수의 몸이 되도록 기준을 옮긴다.</summary>
+    private static float AmountOf(CharacterAppearance appearance, AppearanceSlider slider) => appearance.GetSlider(slider) + slider switch
+    {
+        AppearanceSlider.ShoulderWidth => -.55f,
+        AppearanceSlider.NeckThickness => -.75f,
+        AppearanceSlider.ChestSize => -.65f,
+        AppearanceSlider.ArmThickness => -.75f,
+        AppearanceSlider.LegThickness => -.35f,
+        _ => 0f
     };
 
     private sealed class Bone
@@ -252,7 +268,7 @@ public sealed class AppearanceBoneRig
             Vector3 move = Vector3.zero, turn = Vector3.zero, scale = Vector3.one;
             foreach (Edit edit in bone.Edits)
             {
-                float amount = appearance.GetSlider(edit.Slider);
+                float amount = AmountOf(appearance, edit.Slider);
                 move += edit.Move * amount;
                 turn += edit.Turn * amount;
                 scale = Vector3.Scale(scale, Vector3.one + edit.Scale * amount);
@@ -268,7 +284,7 @@ public sealed class AppearanceBoneRig
             Vector3 position = bone.RestPosition + move;
             foreach (SegmentLink link in bone.Links)
             {
-                Vector3 growth = Vector3.one + link.Scale * appearance.GetSlider(link.Slider);
+                Vector3 growth = Vector3.one + link.Scale * AmountOf(appearance, link.Slider);
                 var inverse = new Vector3(1f / growth.x, 1f / growth.y, 1f / growth.z);
                 if (link.Grows)
                     scale = Vector3.Scale(scale, growth);

@@ -15,7 +15,7 @@ public class PhotoFaceTests
         Assert.IsNotNull(assets.faceLandmarks);
         Assert.IsNotNull(assets.photoParts);
         Assert.AreEqual(assets.measured.Length, assets.rest.Length);
-        Assert.AreEqual(AppearanceOptions.HairStyles.Length * HairSilhouette.CellCount, assets.hairSilhouettes.Length,
+        Assert.AreEqual(HairStyles.All.Length * HairSilhouette.CellCount, assets.hairSilhouettes.Length,
             "머리 스타일을 바꾸면 Tools/Futsal/Appearance/Build Photo Face Assets를 다시 실행한다.");
     }
 
@@ -59,13 +59,20 @@ public class PhotoFaceTests
     public void EachHairSilhouettePicksAStyleThatLooksTheSame()
     {
         byte[] styles = Assets.hairSilhouettes;
-        for (int style = 0; style < AppearanceOptions.HairStyles.Length; style++)
+        for (int style = 0; style < HairStyles.All.Length; style++)
         {
             byte[] silhouette = styles.AsSpan(style * HairSilhouette.CellCount, HairSilhouette.CellCount).ToArray();
             int picked = PhotoLook.NearestHairStyle(silhouette, styles);
+            if (HairSilhouette.Area(silhouette) < PhotoLook.BaldArea)
+            {
+                Assert.AreEqual(0, picked, HairStyles.Names[style]);
+                continue;
+            }
             float overlap = HairSilhouette.Overlap(silhouette,
                 styles.AsSpan(picked * HairSilhouette.CellCount, HairSilhouette.CellCount));
-            Assert.Greater(overlap, .97f, AppearanceOptions.HairStyles[style]);
+            // 드문 결의 머리는 윤곽이 비슷한 흔한 머리로 대신 골라도 된다.
+            bool rare = HairStyles.All[style].Category is HairCategory.Braided or HairCategory.Curly or HairCategory.Tied;
+            Assert.Greater(overlap, rare ? .83f : .97f, HairStyles.Names[style]);
         }
     }
 

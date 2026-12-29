@@ -11,8 +11,14 @@ public enum AppearanceSlider : byte
     EarSize, EarAngle,
     BodyHeight, BodyBuild, ShoulderWidth, NeckThickness, HeadSize,
     ChestSize, WaistSize, ArmThickness, LegThickness,
-    // 여기부터는 뼈가 아니라 피부 텍스처를 바꾸며 0~1만 쓴다.
+    // 뼈가 아니라 피부 텍스처를 바꾸며 0~1만 쓴다.
     Wrinkles, Freckles, LipColor, EyeShade,
+    // 머리와 수염의 모양을 바꾼다. Hairline은 0~1만 쓴다.
+    HairLength, HairVolume, HairCurl, Hairline, BeardLength,
+    // 피부색을 고른 뒤 밝기와 붉은 기, 윤기를 조금씩 옮긴다.
+    SkinLightness, SkinWarmth, Blush, SkinShine, BrowStrength,
+    // 몸
+    HipSize, CalfSize, ForearmSize, HandSize,
     Count
 }
 

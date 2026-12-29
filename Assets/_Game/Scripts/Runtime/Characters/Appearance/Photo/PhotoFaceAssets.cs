@@ -16,6 +16,6 @@ public sealed class PhotoFaceAssets : ScriptableObject
     [Tooltip("그 점이 놓인 실제 표면 위치")] public Vector3[] rest;
     [Tooltip("맞출 때 믿는 정도. 표면에 없는 점은 0")] public float[] weights;
 
-    [Header("정면에서 본 머리 모양 (AppearanceOptions.HairStyles 순서로 HairSilhouette.CellCount칸씩)")]
+    [Header("정면에서 본 머리 모양 (HairStyles 순서로 HairSilhouette.CellCount칸씩)")]
     public byte[] hairSilhouettes;
 }

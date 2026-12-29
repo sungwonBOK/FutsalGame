@@ -5,6 +5,8 @@ using UnityEngine;
 /// <summary>커스터마이징 화면에 보여줄 캐릭터를 경기장에서 떨어진 곳에 세우고 텍스처로 촬영한다.</summary>
 public sealed class AppearancePreviewStage : IDisposable
 {
+    /// <summary>머리카락 가장자리의 투명도가 그림에 남아 뒤가 비치지 않도록 알파가 없는 형식을 쓴다.</summary>
+    public const RenderTextureFormat Opaque = RenderTextureFormat.RGB111110Float;
     private const float FaceDistance = 1.05f;
     private static readonly Vector3 Origin = new Vector3(0f, -500f, 0f);
 
@@ -33,6 +35,7 @@ public sealed class AppearancePreviewStage : IDisposable
         // 프리팹 안의 모델은 게임 캡슐에 맞춰 0.11m 내려가 있으므로 발이 바닥에 오게 올린다.
         model.transform.localPosition = new Vector3(0f, 0.11f, 0f);
         view = model.GetComponent<CharacterAppearanceView>();
+        view.UseCloseUpDetail();
         view.SetTeamKit(true);
         animators = model.GetComponentsInChildren<Animator>();
         foreach (Animator animator in animators)
@@ -41,7 +44,7 @@ public sealed class AppearancePreviewStage : IDisposable
         AddLight("Key", new Vector3(1.6f, 2.6f, 2.2f), 5.5f);
         AddLight("Fill", new Vector3(-2f, 1.6f, 1.8f), 3f);
 
-        texture = new RenderTexture(width, height, 24) { antiAliasing = 4, name = "Appearance Preview" };
+        texture = new RenderTexture(width, height, 24, Opaque) { antiAliasing = 4, name = "Appearance Preview" };
         camera = new GameObject("Preview Camera").AddComponent<Camera>();
         camera.transform.SetParent(root.transform, false);
         camera.clearFlags = CameraClearFlags.SolidColor;
@@ -126,7 +129,7 @@ public sealed class AppearancePreviewStage : IDisposable
     /// <summary>고르기 버튼에 쓸 작은 그림을 찍는다. 그림은 이 스테이지와 함께 사라진다.</summary>
     public Texture Capture(CharacterAppearance appearance, bool face, int width, int height)
     {
-        var picture = new RenderTexture(width, height, 24) { antiAliasing = 4, name = "Appearance Choice" };
+        var picture = new RenderTexture(width, height, 24, Opaque) { antiAliasing = 4, name = "Appearance Choice" };
         captures.Add(picture);
         CharacterAppearance shown = view.Current;
         (float focus, float zoom, float yaw, float pitch) before = (focus, zoom, yaw, pitch);
@@ -170,15 +173,11 @@ public sealed class AppearancePreviewStage : IDisposable
 
     public void Dispose()
     {
-        // 플레이를 멈출 때는 카메라와 무대가 이미 사라졌을 수 있다.
-        if (camera != null)
-            camera.targetTexture = null;
+        camera.targetTexture = null;
         while (captures.Count > 0)
             ReleaseCapture(captures[0]);
         texture.Release();
         UnityEngine.Object.Destroy(texture);
-        if (root == null)
-            return;
         root.SetActive(false); // Destroy는 프레임 끝에 처리되므로, 그 사이 다른 미리보기에 찍히지 않게 먼저 숨긴다.
         UnityEngine.Object.Destroy(root);
     }

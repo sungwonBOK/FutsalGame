@@ -15,8 +15,6 @@ public sealed class FaceSculptSurface
     private const float LidGap = .0006f;
     // 셔츠 목선 아래는 움직이지 않는다.
     private const float NeckStart = -.115f, NeckEnd = -.07f;
-    private static readonly Vector3 SkullCentre = new Vector3(0f, .065f, .02f);
-    private static readonly Vector3 SkullRadii = new Vector3(.08f, .108f, .108f);
 
     private static readonly HashSet<string> EyeParts = new HashSet<string> { "Pupils", "Sclera", "EyeMoisture", "EyeSocket" };
 
@@ -37,29 +35,35 @@ public sealed class FaceSculptSurface
     private readonly Vector3[] headPositions, tangentsA, tangentsB;
     private readonly int[] firstPull;
     private readonly Pull[] pulls;
+    private readonly bool followsRoots;
     private readonly List<Pull> rightEye, leftEye, teeth;
 
     public Mesh Source { get; }
     /// <summary>마우스로 잡을 수 있는 삼각형(원본 메시의 정점 번호).</summary>
     public int[] Triangles { get; }
 
-    /// <param name="parts">서브메시마다의 재질 이름. null이면 전부 피부처럼 움직인다.</param>
-    /// <param name="head">메시 뼈 중 머리의 번호. 뼈가 없는 머리카락은 -1.</param>
+    /// <param name="parts">서브메시마다의 재질 이름.</param>
+    /// <param name="head">메시 뼈 중 머리의 번호.</param>
     public static FaceSculptSurface For(Mesh mesh, string[] parts, int head)
     {
         if (!Cache.TryGetValue(mesh, out FaceSculptSurface surface))
-            Cache[mesh] = surface = new FaceSculptSurface(mesh, parts, head);
+            Cache[mesh] = surface = new FaceSculptSurface(mesh, parts, mesh.bindposes[head], null);
         return surface;
     }
 
-    private FaceSculptSurface(Mesh mesh, string[] parts, int head)
+    /// <summary>머리카락이나 수염 메시. 정점마다 뿌리내린 피부 자리(머리 뼈 기준)를 따라 가닥째 움직인다.</summary>
+    public static FaceSculptSurface ForHair(Mesh mesh, Vector3[] anchors, Matrix4x4 toHead) =>
+        new FaceSculptSurface(mesh, null, toHead, anchors);
+
+    private FaceSculptSurface(Mesh mesh, string[] parts, Matrix4x4 toHead, Vector3[] anchors)
     {
         Source = mesh;
         restVertices = mesh.vertices;
         restNormals = mesh.normals;
-        bool isHair = head < 0;
-        toHead = isHair ? Matrix4x4.identity : mesh.bindposes[head];
+        bool isHair = anchors != null;
+        this.toHead = toHead;
         fromHead = toHead.inverse;
+        followsRoots = isHair;
 
         var partMotion = new Motion[restVertices.Length];
         var reachable = new bool[restVertices.Length];
@@ -97,7 +101,7 @@ public sealed class FaceSculptSurface
         {
             Vector3 position = toHead.MultiplyPoint3x4(restVertices[i]);
             float neck = isHair ? 1f : Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(NeckStart, NeckEnd, position.y));
-            if (!reachable[i] || neck <= 0f || Mathf.Abs(position.x) > .2f)
+            if (!reachable[i] || neck <= 0f || (!isHair && Mathf.Abs(position.x) > .2f))
                 continue;
 
             Vector3 normal = toHead.MultiplyVector(restNormals[i]).normalized;
@@ -109,7 +113,7 @@ public sealed class FaceSculptSurface
             along.Add((a, b));
             starts.Add(all.Count);
             if (partMotion[i] == Motion.Skin)
-                all.AddRange(PullsAt(isHair ? OntoSkull(position) : position, neck, a, b, true));
+                all.AddRange(PullsAt(isHair ? anchors[i] : position, neck, a, b, true));
         }
         starts.Add(all.Count);
         moved = vertices.ToArray();
@@ -166,9 +170,10 @@ public sealed class FaceSculptSurface
                 b += offset * pulls[p].AlongB;
             }
             Vector3 position = rest + move;
-            position = rest.x > 0f
-                ? KeepOutsideEye(rest, position, EyeCentre, rightCentre)
-                : KeepOutsideEye(rest, position, Flip(EyeCentre), leftCentre);
+            if (!followsRoots)
+                position = rest.x > 0f
+                    ? KeepOutsideEye(rest, position, EyeCentre, rightCentre)
+                    : KeepOutsideEye(rest, position, Flip(EyeCentre), leftCentre);
             vertices[vertex] = fromHead.MultiplyPoint3x4(position);
             normals[vertex] = fromHead.MultiplyVector(Vector3.Cross(a, b)).normalized;
         }
@@ -212,14 +217,6 @@ public sealed class FaceSculptSurface
         foreach (Pull pull in from)
             sum += offsets[pull.Point] * pull.Weight;
         return sum;
-    }
-
-    /// <summary>두피에서 떨어진 머리카락도 그 아래 두피와 함께 움직이도록 두피 가까이로 옮겨 계산한다.</summary>
-    private static Vector3 OntoSkull(Vector3 position)
-    {
-        Vector3 from = position - SkullCentre;
-        float size = new Vector3(from.x / SkullRadii.x, from.y / SkullRadii.y, from.z / SkullRadii.z).magnitude;
-        return size > 1f ? SkullCentre + from / size : position;
     }
 
     private static Vector3 Flip(Vector3 value) => new Vector3(-value.x, value.y, value.z);

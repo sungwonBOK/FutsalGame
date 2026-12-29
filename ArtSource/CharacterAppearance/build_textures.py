@@ -99,7 +99,8 @@ tz = np.zeros((N, N)); save('TorsoHairMask.png', np.stack([scalp(torsoP) * (tors
 # ---- 눈 ----
 eye = img('EYES.jpg'); g = eye.mean(2); save('Iris.png', np.repeat(np.clip(g * 1.55, 0, 1)[..., None], 3, 2))
 lash = np.asarray(Image.open(SRC + 'EYELASHES.jpg').convert('L'), float) / 255
-save('Eyelashes.png', np.dstack([np.zeros((N, N, 3)), lash]))
+# 원본의 검은 바탕이 완전한 0이 아니라 눈꺼풀에 막처럼 남으므로 잘라낸다.
+save('Eyelashes.png', np.dstack([np.zeros((N, N, 3)), np.clip((lash - .235) / .765, 0, 1)]))
 
 # ---- 유니폼: 파란 부분만 붉게 바꾼 레드팀 버전 ----
 sh = img('SHIRT_15.jpg'); b = sh[..., 2]; r = sh[..., 0]; blue = np.clip((b - r) * 1.7, 0, 1)[..., None]

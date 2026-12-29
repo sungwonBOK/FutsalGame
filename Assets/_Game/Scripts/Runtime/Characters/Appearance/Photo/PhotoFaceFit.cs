@@ -31,15 +31,44 @@ public sealed class PhotoFaceFit
     public static Vector3 ToHead(Vector3 photo) => -photo;
     public static Vector2 ToPhoto(Vector3 head) => -head;
 
+    /// <summary>사진에서 읽은 차이만으로 첫 얼굴을 만든다.</summary>
     public void Apply(PhotoFace face, PhotoAlignment alignment, FaceSculpt target)
     {
-        int count = template.measured.Length;
-        var change = new Vector3[count];
-        for (int i = 0; i < count; i++)
-        {
+        var change = new Vector3[template.measured.Length];
+        for (int i = 0; i < change.Length; i++)
             change[i] = alignment.Apply(ToHead(face.Landmarks[i])) - template.measured[i];
-            change[i].z *= DepthTrust;
+        Move(change, target);
+    }
+
+    /// <summary>지금 얼굴을 같은 각도로 찍어 읽은 것과 사진을 비교해, 아직 남은 차이만큼 더 움직인다.</summary>
+    public void Refine(PhotoFace photo, PhotoFace current, FaceSculpt target)
+    {
+        PhotoAlignment wanted = Align(photo), shown = Align(current);
+        var change = new Vector3[template.measured.Length];
+        for (int i = 0; i < change.Length; i++)
+            change[i] = wanted.Apply(ToHead(photo.Landmarks[i])) - shown.Apply(ToHead(current.Landmarks[i]));
+        Move(change, target);
+    }
+
+    /// <summary>두 얼굴의 점이 평균 얼마나 떨어져 있는지(m). 깊이는 추정값이라 보지 않는다.</summary>
+    public float Difference(PhotoFace a, PhotoFace b)
+    {
+        PhotoAlignment first = Align(a), second = Align(b);
+        float sum = 0f, total = 0f;
+        for (int i = 0; i < template.weights.Length; i++)
+        {
+            Vector2 gap = first.Apply(ToHead(a.Landmarks[i])) - second.Apply(ToHead(b.Landmarks[i]));
+            sum += gap.magnitude * template.weights[i];
+            total += template.weights[i];
         }
+        return sum / total;
+    }
+
+    private void Move(Vector3[] change, FaceSculpt target)
+    {
+        int count = change.Length;
+        for (int i = 0; i < count; i++)
+            change[i].z *= DepthTrust;
 
         var pull = new double[FaceSculptLayout.Count, 3];
         for (int i = 0; i < count; i++)
@@ -60,7 +89,7 @@ public sealed class PhotoFaceFit
         {
             // 고개를 조금 돌린 사진에서 한쪽만 커지지 않도록 양쪽을 평균한다.
             int other = FaceSculptLayout.Mirror(point);
-            target.SetOffset(point, new Vector3((float)(pull[point, 0] - pull[other, 0]),
+            target.SetOffset(point, target.GetOffset(point) + new Vector3((float)(pull[point, 0] - pull[other, 0]),
                 (float)(pull[point, 1] + pull[other, 1]), (float)(pull[point, 2] + pull[other, 2])) * .5f);
         }
     }

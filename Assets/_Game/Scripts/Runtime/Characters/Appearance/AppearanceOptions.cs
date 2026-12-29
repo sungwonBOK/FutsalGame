@@ -7,18 +7,22 @@ public static class AppearanceOptions
     public static readonly Color[] SkinTones =
     {
         Rgb(0xF3D3BD), Rgb(0xE8BE9F), Rgb(0xDDAA84), Rgb(0xCB9268), Rgb(0xB57A50), Rgb(0x9A6240),
-        Rgb(0x7F4D31), Rgb(0x673C27), Rgb(0x50301F), Rgb(0x3B2318)
+        Rgb(0x7F4D31), Rgb(0x673C27), Rgb(0x50301F), Rgb(0x3B2318),
+        Rgb(0xF6DCCB), Rgb(0xEFC8A6), Rgb(0xE0B48F), Rgb(0xC48A5C), Rgb(0xA8714A), Rgb(0x8C5839)
     };
 
     public static readonly Color[] HairColors =
     {
         Rgb(0x14110F), Rgb(0x2B1D15), Rgb(0x4A2F1E), Rgb(0x6E4526), Rgb(0x9A6A38), Rgb(0xC99B57), Rgb(0xE8CF96),
-        Rgb(0x8C3518), Rgb(0x8A8782), Rgb(0xE4E1DA), Rgb(0xC92F4A), Rgb(0x2C62C4), Rgb(0x2E9C6A), Rgb(0xD978B4)
+        Rgb(0x8C3518), Rgb(0x8A8782), Rgb(0xE4E1DA), Rgb(0xC92F4A), Rgb(0x2C62C4), Rgb(0x2E9C6A), Rgb(0xD978B4),
+        Rgb(0x1E1A1C), Rgb(0x3A2418), Rgb(0x5B3A24), Rgb(0x845632), Rgb(0xB48549), Rgb(0xD9B878), Rgb(0xF1E3BE), Rgb(0xB5522A),
+        Rgb(0x5E5A56), Rgb(0xB9B5AE), Rgb(0x7A2A8C), Rgb(0xF0EDE6)
     };
 
     public static readonly Color[] EyeColors =
     {
-        Rgb(0x4A2C17), Rgb(0x7A4B22), Rgb(0x9C7A36), Rgb(0x5E7F42), Rgb(0x4E86B8), Rgb(0x8AA3B3), Rgb(0x2A1A10)
+        Rgb(0x4A2C17), Rgb(0x7A4B22), Rgb(0x9C7A36), Rgb(0x5E7F42), Rgb(0x4E86B8), Rgb(0x8AA3B3), Rgb(0x2A1A10),
+        Rgb(0x5C3A1E), Rgb(0x6E6A3C), Rgb(0x3E6E8E), Rgb(0x6C7A86)
     };
 
     public static readonly Color[] BootColors =
@@ -26,28 +30,16 @@ public static class AppearanceOptions
         Rgb(0x2A2C30), Rgb(0xF2F2F0), Rgb(0xE3342F), Rgb(0xFF8A1F), Rgb(0xF4E03A), Rgb(0x35D07F), Rgb(0x2B7BE4), Rgb(0xE64FA8)
     };
 
-    public static readonly string[] HairStyles =
-    {
-        "민머리", "반삭", "짧은 머리", "가르마", "올림 머리", "뒤로 넘김", "모히칸", "아프로", "곱슬 윗머리",
-        "콘로우", "드레드", "묶은 머리", "긴 머리", "크롭", "소프트 모히칸", "내린 앞머리", "커튼 머리", "웨이브",
-        "멀릿", "중간 곱슬", "하이탑", "트위스트", "땋은 머리", "포니테일", "탑노트"
-    };
-
-    public static readonly string[] BrowStyles = { "자연스럽게", "두껍게", "얇게", "일자" };
-
-    public static readonly string[] BeardStyles =
-    {
-        "없음", "까칠한 수염", "짧은 수염", "풍성한 수염", "콧수염", "턱수염", "콧수염+턱"
-    };
+    public static readonly string[] BrowStyles = { "자연스럽게", "두껍게", "얇게", "일자", "각진", "둥근", "짧은", "처진" };
 
     public static int CountOf(AppearanceChoice choice) => choice switch
     {
         AppearanceChoice.SkinTone => SkinTones.Length,
         AppearanceChoice.EyeColor => EyeColors.Length,
-        AppearanceChoice.HairStyle => HairStyles.Length,
+        AppearanceChoice.HairStyle => HairStyles.All.Length,
         AppearanceChoice.HairColor => HairColors.Length,
         AppearanceChoice.BrowStyle => BrowStyles.Length,
-        AppearanceChoice.BeardStyle => BeardStyles.Length,
+        AppearanceChoice.BeardStyle => BeardStyles.All.Length,
         AppearanceChoice.BeardColor => HairColors.Length,
         AppearanceChoice.BootColor => BootColors.Length,
         _ => throw new ArgumentOutOfRangeException(nameof(choice))

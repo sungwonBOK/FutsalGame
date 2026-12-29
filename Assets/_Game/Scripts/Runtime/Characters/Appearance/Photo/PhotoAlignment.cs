@@ -15,6 +15,9 @@ public readonly struct PhotoAlignment
         this.to = to;
     }
 
+    /// <summary>원본을 대상에 겹칠 때 돌린 각도. 사진을 맞췄다면 고개를 돌린 정도다.</summary>
+    public Quaternion Rotation => rotation;
+
     public Vector3 Apply(Vector3 point) => rotation * (point - from) * scale + to;
     public Vector3 Invert(Vector3 point) => Quaternion.Inverse(rotation) * (point - to) / scale + from;
 

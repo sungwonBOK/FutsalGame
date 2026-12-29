@@ -12,11 +12,12 @@ public sealed class CharacterAppearanceView : MonoBehaviour
     [SerializeField] private SkinnedMeshRenderer shirt;
     [SerializeField] private SkinnedMeshRenderer shoes;
 
-    private const int BuzzCut = 1;
-
     private static readonly int BaseMap = Shader.PropertyToID("_BaseMap");
     private static readonly int BaseColor = Shader.PropertyToID("_BaseColor");
     private static readonly int Smoothness = Shader.PropertyToID("_Smoothness");
+    private static readonly int BumpMap = Shader.PropertyToID("_BumpMap");
+    /// <summary>경기 중에는 멀리서 보이므로 얼굴 텍스처를 작게 쓴다.</summary>
+    private const int MatchFaceSize = 1024, CloseUpFaceSize = 2048;
 
     private AppearanceBoneRig rig;
     private AppearanceHeadTexture faceTexture;
@@ -25,15 +26,24 @@ public sealed class CharacterAppearanceView : MonoBehaviour
     private FaceSculptSurface lashSurface;
     private readonly FaceSculptMesh skinSculpt = new FaceSculptMesh();
     private readonly FaceSculptMesh lashSculpt = new FaceSculptMesh();
-    private readonly FaceSculptMesh hairSculpt = new FaceSculptMesh();
     private FaceSurfacePicker picker;
-    private MeshFilter hairFilter;
-    private MeshRenderer hairRenderer;
+    private HairPart hair, beard;
+    private int faceSize = MatchFaceSize;
     private MaterialPropertyBlock block;
     private string[] skinParts;
 
     public CharacterAppearance Current { get; private set; }
     public Transform Head => Prepare() ? rig.Head : null;
+
+    /// <summary>얼굴을 가까이서 보는 화면에서 고해상도로 그린다. 처음 Apply하기 전에 부른다.</summary>
+    public void UseCloseUpDetail()
+    {
+        if (faceSize == CloseUpFaceSize)
+            return;
+        faceSize = CloseUpFaceSize;
+        faceTexture?.Dispose();
+        faceTexture = rig != null ? CreateFaceTexture() : null;
+    }
 
     public void Apply(CharacterAppearance appearance)
     {
@@ -84,7 +94,8 @@ public sealed class CharacterAppearanceView : MonoBehaviour
         torsoTexture?.Dispose();
         skinSculpt.Dispose();
         lashSculpt.Dispose();
-        hairSculpt.Dispose();
+        hair?.Dispose();
+        beard?.Dispose();
         picker?.Dispose();
     }
 
@@ -107,22 +118,21 @@ public sealed class CharacterAppearanceView : MonoBehaviour
         skinSurface = FaceSculptSurface.For(skin.sharedMesh, skinParts, HeadIndex(skin));
         lashSurface = FaceSculptSurface.For(lashes.sharedMesh, PartNames(lashes), HeadIndex(lashes));
 
-        faceTexture = new AppearanceHeadTexture(assets.headComposeShader, assets.skinFace, assets.faceHairMask,
-            assets.faceBrowMask, assets.faceDetailMask, 1024);
-        torsoTexture = new AppearanceHeadTexture(assets.headComposeShader, assets.skinTorso, assets.torsoHairMask,
-            null, null, 1024);
-
-        if (rig.Head != null)
+        faceTexture = CreateFaceTexture();
+        torsoTexture = new AppearanceHeadTexture(assets.headComposeShader, new HeadTextureSources
         {
-            var hair = new GameObject("Hair") { layer = gameObject.layer };
-            hair.transform.SetParent(rig.Head, false);
-            hairFilter = hair.AddComponent<MeshFilter>();
-            hairRenderer = hair.AddComponent<MeshRenderer>();
-            hairRenderer.sharedMaterial = assets.hair;
-            hairRenderer.enabled = false;
-        }
+            Skin = assets.skinTorso, HairMask = assets.torsoHairMask, ScalpMap = assets.torsoScalpMap
+        }, 1024);
+        hair = HairPart.OnHead(rig.Head, gameObject.layer, assets.hair);
+        beard = HairPart.OnSkin(skin, assets.hair);
         return true;
     }
+
+    private AppearanceHeadTexture CreateFaceTexture() => new AppearanceHeadTexture(assets.headComposeShader, new HeadTextureSources
+    {
+        Skin = assets.skinFace, HairMask = assets.faceHairMask, ScalpMap = assets.scalpMap, BrowMask = assets.faceBrowMask,
+        BrowMaskMore = assets.faceBrowMaskMore, DetailMask = assets.faceDetailMask, Relief = assets.faceRelief
+    }, faceSize);
 
     /// <summary>재질 이름에서 부위 이름만 뽑는다(Face.1 → Face).</summary>
     private static string[] PartNames(SkinnedMeshRenderer renderer) => Array.ConvertAll(renderer.sharedMaterials,
@@ -133,27 +143,27 @@ public sealed class CharacterAppearanceView : MonoBehaviour
 
     private void ComposeHead()
     {
-        int style = Current.GetChoice(AppearanceChoice.HairStyle);
-        bool scalpPainted = style >= BuzzCut;
-        faceTexture.Compose(Current, scalpPainted);
-        torsoTexture.Compose(Current, scalpPainted);
+        faceTexture.Compose(Current);
+        torsoTexture.Compose(Current);
     }
 
     private void ApplySkin()
     {
         Vector4 tint = AppearanceHeadTexture.SkinTint(Current);
+        float shine = .44f * (1f + .35f * Current.GetSlider(AppearanceSlider.SkinShine));
         for (int i = 0; i < skinParts.Length; i++)
         {
             switch (skinParts[i])
             {
-                case "Face": SetPart(skin, i, faceTexture.Texture, Vector4.one, .38f); break;
-                case "Torso": SetPart(skin, i, torsoTexture.Texture, Vector4.one, .38f); break;
-                case "Arms": SetPart(skin, i, assets.skinArms, tint, .38f); break;
-                case "Legs": SetPart(skin, i, assets.skinLegs, tint, .38f); break;
+                case "Face": SetPart(skin, i, faceTexture.Color, Vector4.one, .60f, faceTexture.Relief); break;
+                case "Torso": SetPart(skin, i, torsoTexture.Color, Vector4.one, .56f); break;
+                case "Arms": SetPart(skin, i, assets.skinArms, tint, shine); break;
+                case "Legs": SetPart(skin, i, assets.skinLegs, tint, shine); break;
                 case "EyeSocket": SetPart(skin, i, null, tint * .35f, .3f); break;
                 case "Pupils":
+                case "Sclera":
                     Color eye = AppearanceOptions.EyeColors[Current.GetChoice(AppearanceChoice.EyeColor)];
-                    SetPart(skin, i, assets.iris, eye.linear * 1.8f, .1f);
+                    SetPart(skin, i, assets.iris, eye.linear, .86f);
                     break;
             }
         }
@@ -161,25 +171,32 @@ public sealed class CharacterAppearanceView : MonoBehaviour
 
     private void ApplyHair()
     {
-        if (hairRenderer == null)
-            return;
+        int hairStyle = Current.GetChoice(AppearanceChoice.HairStyle), beardStyle = Current.GetChoice(AppearanceChoice.BeardStyle);
+        HairRecipe recipe = HairStyles.All[hairStyle];
+        var hairTweaks = new HairTweaks(Current.GetSlider(AppearanceSlider.HairLength), Current.GetSlider(AppearanceSlider.HairVolume),
+            Current.GetSlider(AppearanceSlider.HairCurl), Mathf.Max(0f, Current.GetSlider(AppearanceSlider.Hairline)));
+        var beardTweaks = new HairTweaks(Current.GetSlider(AppearanceSlider.BeardLength), 0f, 0f, 0f);
 
-        int style = Current.GetChoice(AppearanceChoice.HairStyle);
-        Mesh mesh = assets.hairMeshes != null && style < assets.hairMeshes.Length ? assets.hairMeshes[style] : null;
-        hairFilter.sharedMesh = mesh != null
-            ? hairSculpt.Show(FaceSculptSurface.For(mesh, null, -1), Current.Sculpt)
-            : null;
-        hairRenderer.enabled = mesh != null;
-        SetPart(hairRenderer, 0, null,
-            AppearanceOptions.HairColors[Current.GetChoice(AppearanceChoice.HairColor)].linear, .15f);
+        hair.Show(recipe.PaintOnly ? null : Grown(false, hairStyle, hairTweaks), Current.Sculpt);
+        beard.Show(BeardStyles.All[beardStyle].HasStrands ? Grown(true, beardStyle, beardTweaks) : null, Current.Sculpt);
+        bool curly = recipe.CurlyTexture || hairTweaks.Curl > .35f;
+        SetPart(hair.Renderer, 0, curly ? assets.hairCurls : assets.hairStrands,
+            AppearanceOptions.HairColors[Current.GetChoice(AppearanceChoice.HairColor)].linear, curly ? .28f : .45f);
+        SetPart(beard.Renderer, 0, assets.hairStrands,
+            AppearanceOptions.HairColors[Current.GetChoice(AppearanceChoice.BeardColor)].linear, .22f);
     }
 
+    private HairMeshPool.Entry Grown(bool onBeard, int style, HairTweaks tweaks) =>
+        HairMeshPool.Acquire(new HairMeshPool.Key(skinSurface.Source, onBeard, style, tweaks), skinParts, HeadIndex(skin), assets);
+
     /// <summary>재질을 복제하지 않고 이 캐릭터의 한 부위만 바꾼다. 색은 이미 선형이므로 벡터로 넣는다.</summary>
-    private void SetPart(Renderer target, int index, Texture map, Vector4 linearColor, float smoothness)
+    private void SetPart(Renderer target, int index, Texture map, Vector4 linearColor, float smoothness, Texture relief = null)
     {
         block.Clear();
         if (map != null)
             block.SetTexture(BaseMap, map);
+        if (relief != null)
+            block.SetTexture(BumpMap, relief);
         linearColor.w = 1f;
         block.SetVector(BaseColor, linearColor);
         block.SetFloat(Smoothness, smoothness);

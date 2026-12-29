@@ -133,11 +133,13 @@ public class CharacterAppearanceTests
         {
             Transform body = model.transform.Find("AfricanFootballPlayerVisual");
             Transform hand = System.Array.Find(body.GetComponentsInChildren<Transform>(), t => t.name == "lHand");
-            Vector3 before = hand.position;
             var appearance = new CharacterAppearance();
-            appearance.SetSlider(AppearanceSlider.ArmThickness, 1f);
+            var rig = new AppearanceBoneRig(body);
+            rig.Apply(appearance);
+            Vector3 before = hand.position;
 
-            new AppearanceBoneRig(body).Apply(appearance);
+            appearance.SetSlider(AppearanceSlider.ArmThickness, 1f);
+            rig.Apply(appearance);
 
             Assert.Less(Vector3.Distance(before, hand.position), 0.001f);
             Assert.Less(Vector3.Distance(Vector3.one, hand.lossyScale), 0.001f);
@@ -149,13 +151,28 @@ public class CharacterAppearanceTests
     }
 
     [Test]
-    public void EveryHairStyleExceptBaldAndBuzzHasMesh()
+    public void EveryHairAndBeardStyleGrowsStrandsUnlessItIsPainted()
     {
         AppearanceAssets assets = Resources.Load<AppearanceAssets>(AppearanceAssets.ResourcePath);
-
-        Assert.AreEqual(AppearanceOptions.HairStyles.Length, assets.hairMeshes.Length);
-        for (int i = 2; i < assets.hairMeshes.Length; i++)
-            Assert.IsNotNull(assets.hairMeshes[i], AppearanceOptions.HairStyles[i]);
+        GameObject model = Object.Instantiate(assets.previewPrefab);
+        try
+        {
+            var view = model.GetComponent<CharacterAppearanceView>();
+            for (int style = 0; style < HairStyles.All.Length; style++)
+            {
+                CharacterAppearance appearance = AppearancePresets.CreateDefault();
+                appearance.SetChoice(AppearanceChoice.HairStyle, style);
+                view.Apply(appearance);
+                var hair = view.Head.Find("Hair");
+                Assert.AreEqual(!HairStyles.All[style].PaintOnly, hair.GetComponent<MeshRenderer>().enabled, HairStyles.Names[style]);
+                if (!HairStyles.All[style].PaintOnly)
+                    Assert.Greater(hair.GetComponent<MeshFilter>().sharedMesh.vertexCount, 500, HairStyles.Names[style]);
+            }
+        }
+        finally
+        {
+            Object.DestroyImmediate(model);
+        }
     }
 
     [Test]
