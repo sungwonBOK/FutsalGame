@@ -449,5 +449,12 @@ public class NetworkPlayerAgent : NetworkBehaviour, IKickoffResetRelay
             networkTransform.Teleport(position, rotation, transform.localScale);
         else
             transform.SetPositionAndRotation(position, rotation);
+
+        // Transform만 옮기면 Rigidbody 보간이 이전 위치로 되돌릴 수 있으므로 물리 위치도 함께 옮긴다.
+        if (body != null)
+        {
+            body.position = position;
+            body.rotation = rotation;
+        }
     }
 }
