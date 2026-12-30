@@ -66,6 +66,58 @@ public class CombatControllerAuthorityTests
         Assert.That(authority.Awarded, Is.EqualTo(new[] { PowerGaugeGainSource.BasicPunchHit }));
     }
 
+    [Test]
+    public void ABlockedPunch_IsPublishedThroughTheAuthorityInsteadOfAHit()
+    {
+        CombatController attacker = CreateCombatant("Attacker", Vector3.zero);
+        CombatController defender = CreateCombatant("Target", Vector3.forward);
+        FakeCombatAuthority authority = new FakeCombatAuthority();
+        attacker.SetAuthority(authority);
+        // 게스트가 알린 방어는 호스트 복제본에서 스태미나 없이 열린다.
+        defender.GetComponent<DefenseController>().MirrorDefense(true);
+        Physics.SyncTransforms();
+
+        attacker.Punch(Vector3.forward);
+        attacker.ResolveDueMelee(Time.time + 1f);
+
+        CharacterState target = defender.GetComponent<CharacterState>();
+        Assert.That(target.IsStunned, Is.False);
+        Assert.That(authority.BlockedVictims, Is.EqualTo(new[] { target }));
+        Assert.That(authority.PublishedVictims, Is.Empty);
+    }
+
+    [Test]
+    public void APunch_LandsWhereTheAttackerFacesAtContact()
+    {
+        CombatController attacker = CreateCombatant("Attacker", Vector3.zero);
+        CharacterState front = CreateCombatant("Front", Vector3.forward).GetComponent<CharacterState>();
+        CharacterState back = CreateCombatant("Back", Vector3.back).GetComponent<CharacterState>();
+        Physics.SyncTransforms();
+
+        attacker.Punch(Vector3.forward);
+        attacker.transform.rotation = Quaternion.Euler(0f, 180f, 0f);
+        Physics.SyncTransforms();
+        attacker.ResolveDueMelee(Time.time + 1f);
+
+        Assert.That(front.IsStunned, Is.False);
+        Assert.That(back.IsStunned, Is.True);
+    }
+
+    [Test]
+    public void ASlideReplacesAPunchThatHasNotLanded_AndNoPunchStartsWhileSliding()
+    {
+        CombatController attacker = CreateCombatant("Attacker", Vector3.zero);
+        CharacterState target = CreateCombatant("Target", Vector3.forward).GetComponent<CharacterState>();
+        Physics.SyncTransforms();
+
+        attacker.Punch(Vector3.forward);
+        attacker.SlideTackle(Vector3.forward);
+        attacker.ResolveDueMelee(Time.time + 1f);
+
+        Assert.That(target.IsStunned, Is.False);
+        Assert.That(attacker.TryCrossPunch(Vector3.forward), Is.False);
+    }
+
     [TestCase(CombatActionKind.CrossPunch)]
     [TestCase(CombatActionKind.SlideTackle)]
     [TestCase(CombatActionKind.PowerStun)]
@@ -361,6 +413,10 @@ public class CombatControllerAuthorityTests
 
         public void PublishHit(CharacterState victim, Vector3 hitPosition, Vector3 hitDirection) =>
             PublishedVictims.Add(victim);
+
+        public readonly List<CharacterState> BlockedVictims = new List<CharacterState>();
+
+        public void PublishBlock(CharacterState victim, Vector3 attackerPosition) => BlockedVictims.Add(victim);
 
         public void AwardPower(PowerGaugeGainSource source) => Awarded.Add(source);
 

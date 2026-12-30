@@ -22,6 +22,11 @@ public sealed class OfflineCombatAuthority : ICombatAuthority
     public void PublishHit(CharacterState victim, Vector3 hitPosition, Vector3 hitDirection) =>
         effects.PlayHitPresentationLocal(hitPosition, hitDirection, involvesLocalPlayer: true);
 
+    public void PublishBlock(CharacterState victim, Vector3 attackerPosition)
+    {
+        // 막기 모션과 보상은 판정하면서 DefenseController가 이미 처리했다.
+    }
+
     public void AwardPower(PowerGaugeGainSource source) => effects.AddPowerLocal(source);
 
     public bool AllowsLocalGrabEscape => true;

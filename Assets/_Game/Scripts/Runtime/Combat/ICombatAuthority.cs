@@ -31,6 +31,9 @@ public interface ICombatAuthority
     /// <summary>판정된 피격의 연출을 재생하거나 방송한다.</summary>
     void PublishHit(CharacterState victim, Vector3 hitPosition, Vector3 hitDirection);
 
+    /// <summary>이 프로세스가 판정한 막기를 다른 화면과 막은 선수의 소유자에게 알린다.</summary>
+    void PublishBlock(CharacterState victim, Vector3 attackerPosition);
+
     /// <summary>공격자의 파워 게이지 보상을 지급하거나, 원격 소유자에게 지급을 요청한다.</summary>
     void AwardPower(PowerGaugeGainSource source);
 

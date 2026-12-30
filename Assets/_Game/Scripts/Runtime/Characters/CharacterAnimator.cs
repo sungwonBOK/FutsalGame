@@ -5,7 +5,7 @@ using UnityEngine;
 /// 상태 값만 읽어 Animator 파라미터를 갱신하거나, 액션 시점에 트리거를 쏜다.
 ///  - Speed(float)     : 실제 수평 이동 속도 (Idle/Run 전환용) — 매 프레임 폴링
 ///  - IsStunned(bool)  : CharacterState.IsStunned — 매 프레임 폴링
-///  - Shoot/Slide/Punch(trigger) : 액션 스크립트가 PlayShoot/PlaySlide/PlayPunch 호출
+///  - Shoot(trigger), Slide/Punch(상태 바로 재생) : 액션 스크립트가 PlayShoot/PlaySlide/PlayPunch 호출
 /// 플레이어와 AI가 동일하게 사용한다.
 ///
 /// 속도는 Rigidbody가 아니라 실제 위치 변화에서 구한다. 온라인 경기에서 다른 사람의 캐릭터는
@@ -22,6 +22,7 @@ public class CharacterAnimator : MonoBehaviour
 
     /// <summary>한 프레임 이동량이 이 값을 넘으면 순간이동으로 본다(제곱 거리).</summary>
     private const float TeleportSqrThreshold = 4f;
+    private const float AttackBlendSeconds = 0.05f;
 
     private CharacterState state;
     private CharacterLocomotion locomotion;
@@ -43,6 +44,9 @@ public class CharacterAnimator : MonoBehaviour
     private static readonly int PLeftBlock = Animator.StringToHash("LeftBlock");
     private static readonly int PRightBlock = Animator.StringToHash("RightBlock");
     private static readonly int PBackBlock = Animator.StringToHash("BackBlock");
+    private static readonly int SPunch = Animator.StringToHash("Base Layer.Punch");
+    private static readonly int SCrossPunch = Animator.StringToHash("Base Layer.CrossPunch");
+    private static readonly int SSlide = Animator.StringToHash("Base Layer.Slide");
     private static readonly int PStunned = Animator.StringToHash("IsStunned");
     private static readonly int PIdle = Animator.StringToHash("Base Layer.Idle");
 
@@ -123,9 +127,20 @@ public class CharacterAnimator : MonoBehaviour
     }
 
     public void PlayShoot() { if (animator != null) animator.SetTrigger(PShoot); }
-    public void PlaySlide() { if (animator != null) animator.SetTrigger(PSlide); }
-    public void PlayPunch() { if (animator != null) animator.SetTrigger(PPunch); }
-    public void PlayCrossPunch() { if (animator != null) animator.SetTrigger(PCrossPunch); }
+    public void PlaySlide() => StartAttack(SSlide);
+    public void PlayPunch() => StartAttack(SPunch);
+    public void PlayCrossPunch() => StartAttack(SCrossPunch);
+
+    /// <summary>
+    /// 공격 모션을 바로 시작한다. 트리거는 진행 중인 전환(달리기 → 정지 등)이 끝날 때까지 기다려서
+    /// 정해진 시각에 나오는 피격 효과보다 모션이 늦어진다.
+    /// </summary>
+    private void StartAttack(int stateHash)
+    {
+        if (animator != null)
+            animator.CrossFadeInFixedTime(stateHash, AttackBlendSeconds, 0, 0f);
+    }
+
     public void PlayGrabStart() { if (animator != null) animator.SetTrigger(PGrabStart); }
     public void PlayGrabRelease() { if (animator != null) animator.SetTrigger(PGrabRelease); }
     public void PlayBlock(DefenseBlockDirection direction)

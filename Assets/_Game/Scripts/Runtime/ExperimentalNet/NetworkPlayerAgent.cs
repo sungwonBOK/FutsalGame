@@ -35,6 +35,7 @@ public class NetworkPlayerAgent : NetworkBehaviour, IKickoffResetRelay
     private CharacterMotor motor;
     private PlayerBallHandler ballHandler;
     private CombatController combat;
+    private DefenseController defense;
     private NetworkCombatReceiver combatReceiver;
 
     /// <summary>다른 플레이어에게서 온 전투 메시지를 이 선수에게 적용한다. 전투 컴포넌트가 없으면 null.</summary>
@@ -103,6 +104,10 @@ public class NetworkPlayerAgent : NetworkBehaviour, IKickoffResetRelay
             characterState.SetNetwork(new NetworkCharacterStateLink(this));
         if (ballHandler != null)
             ballHandler.SetNetwork(new NetworkPlayerBallLink(this));
+        // CombatController가 Awake에서 추가하므로 스폰 시점에 찾는다.
+        defense = GetComponent<DefenseController>();
+        if (defense != null)
+            defense.DefenseChanged += HandleDefenseChanged;
 
         ApplyIdentity();
         RegisterWithMatch();
@@ -140,6 +145,8 @@ public class NetworkPlayerAgent : NetworkBehaviour, IKickoffResetRelay
             characterState.SetNetwork(null);
         if (ballHandler != null)
             ballHandler.SetNetwork(null);
+        if (defense != null)
+            defense.DefenseChanged -= HandleDefenseChanged;
 
         if (GameManager.Instance != null)
             GameManager.Instance.UnregisterCharacter(transform);
@@ -400,6 +407,36 @@ public class NetworkPlayerAgent : NetworkBehaviour, IKickoffResetRelay
     {
         if (characterState != null)
             characterState.ApplyInvulnerability(duration);
+    }
+
+    // ---------------- 방어 ----------------
+
+    /// <summary>AI의 공격은 호스트가 판정하므로, 게스트의 방어를 호스트 복제본에도 알린다.</summary>
+    private void HandleDefenseChanged(bool active)
+    {
+        if (IsSpawned && IsOwner && !IsServer)
+            ReportDefenseRpc(active);
+    }
+
+    [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Owner)]
+    private void ReportDefenseRpc(bool active) => defense?.MirrorDefense(active);
+
+    /// <summary>호스트가 판정한 막기를 나머지 화면에 보여준다. 막은 선수의 소유자는 방어 소모와 보상도 적용한다.</summary>
+    public void BroadcastBlock(Vector3 attackerPosition)
+    {
+        if (IsServer && IsSpawned)
+            BlockPresentationRpc(attackerPosition);
+    }
+
+    [Rpc(SendTo.NotServer, InvokePermission = RpcInvokePermission.Server)]
+    private void BlockPresentationRpc(Vector3 attackerPosition)
+    {
+        if (defense == null)
+            return;
+        if (IsOwner)
+            defense.ApplyConfirmedBlock(attackerPosition);
+        else
+            defense.PlayBlockPresentation(attackerPosition);
     }
 
     // ---------------- 리셋(순간이동) ----------------

@@ -80,6 +80,31 @@ public sealed class DirectP2pCombatSyncTests
         }
     }
 
+    [TestCase(CombatActionKind.CrossPunch, 1)]
+    [TestCase(CombatActionKind.SlideTackle, 1)]
+    [TestCase(CombatActionKind.PowerStun, 2)]
+    public void ANewMotion_ReplacesAPunchThatHasNotLanded(CombatActionKind next, int expectedPending)
+    {
+        GameObject actor = new GameObject("direct-combat-test");
+        try
+        {
+            DirectP2pCombatSync sync = actor.AddComponent<DirectP2pCombatSync>();
+            sync.ConfigureForTesting(new FakeGameplayTransport(), ownerPeerId: 3, isLocalHuman: true);
+
+            Assert.That(sync.TryBeginLocalAction(CombatActionKind.Punch, Vector3.forward, 0.5f, 0.1f), Is.True);
+            Assert.That(sync.TryBeginLocalAction(next, Vector3.forward, 0.5f, 0.1f), Is.True);
+
+            object pending = typeof(DirectP2pCombatSync)
+                .GetField("pendingActions", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)
+                .GetValue(sync);
+            Assert.That(((System.Collections.ICollection)pending).Count, Is.EqualTo(expectedPending));
+        }
+        finally
+        {
+            UnityEngine.Object.DestroyImmediate(actor);
+        }
+    }
+
     private static P2pCombatMessage CreateMessage(P2pCombatMessageKind kind, uint actionId)
     {
         return new P2pCombatMessage(kind, actionId, 1, CombatActionKind.Punch,

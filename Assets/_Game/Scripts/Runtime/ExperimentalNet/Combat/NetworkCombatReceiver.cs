@@ -107,6 +107,9 @@ public sealed class NetworkCombatReceiver
         return false;
     }
 
+    /// <summary>펀치가 닿는 순간의 방향. 규칙은 오프라인과 같다.</summary>
+    public Vector3 ResolveContactDirection() => combat.ResolveContactDirection();
+
     // ---------------- 직접 P2P: 방어자 쪽 판정 ----------------
 
     /// <summary>상대의 동작이 이 선수(방어자)에게 닿았다. 막기 → 회피 → 적중을 판정하고 적용한다.</summary>

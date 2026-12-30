@@ -85,6 +85,12 @@ public sealed class NetworkCombatAuthority : ICombatAuthority
         agent.BroadcastHitPresentation(hitPosition, hitDirection, victimObjectId); // 호스트 자신도 포함해 재생된다
     }
 
+    public void PublishBlock(CharacterState victim, Vector3 attackerPosition)
+    {
+        if (victim != null && victim.TryGetComponent(out NetworkPlayerAgent victimAgent))
+            victimAgent.BroadcastBlock(attackerPosition);
+    }
+
     public void AwardPower(PowerGaugeGainSource source)
     {
         // 호스트가 원격 소유자의 선수를 대신 판정했다면 게이지는 소유자 쪽에서 올린다.

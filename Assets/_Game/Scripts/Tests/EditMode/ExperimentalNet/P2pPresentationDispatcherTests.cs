@@ -25,6 +25,25 @@ public sealed class P2pPresentationDispatcherTests
     }
 
     [Test]
+    public void ABlockNumberedByTheAttacker_DoesNotHideTheDefendersOwnActionWithTheSameNumber()
+    {
+        GameObject actor = new GameObject("P2pPresentationDispatcherTests");
+        try
+        {
+            P2pPresentationDispatcher dispatcher = actor.AddComponent<P2pPresentationDispatcher>();
+            P2pPresentationRequest block = new P2pPresentationRequest(7, P2pPresentationAction.Block, Vector3.zero);
+
+            Assert.That(dispatcher.TryPresent(block), Is.True);
+            Assert.That(dispatcher.TryPresent(block), Is.False);
+            Assert.That(dispatcher.TryPresent(new P2pPresentationRequest(7, P2pPresentationAction.Punch, Vector3.zero)), Is.True);
+        }
+        finally
+        {
+            Object.DestroyImmediate(actor);
+        }
+    }
+
+    [Test]
     public void ResolvedAction_IgnoresLateCancel()
     {
         GameObject actor = new GameObject("P2pPresentationDispatcherTests");

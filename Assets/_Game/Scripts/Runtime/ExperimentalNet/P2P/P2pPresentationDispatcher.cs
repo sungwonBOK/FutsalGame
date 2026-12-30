@@ -97,6 +97,8 @@ public static class P2pPresentationRouting
 public sealed class P2pPresentationDispatcher : MonoBehaviour
 {
     private readonly Dictionary<uint, P2pPresentationProfile> presented = new Dictionary<uint, P2pPresentationProfile>();
+    /// <summary>막기는 공격자가 매긴 번호로 오므로 이 선수가 매긴 동작 번호와 섞이지 않게 따로 기억한다.</summary>
+    private readonly HashSet<uint> presentedBlocks = new HashSet<uint>();
     private readonly HashSet<uint> resolved = new HashSet<uint>();
     private readonly HashSet<uint> cancelled = new HashSet<uint>();
     private NetworkPlayerAgent playerAgent;
@@ -110,7 +112,18 @@ public sealed class P2pPresentationDispatcher : MonoBehaviour
 
     public bool TryPresent(P2pPresentationRequest request)
     {
-        if (request.ActionId == 0 || presented.ContainsKey(request.ActionId) || cancelled.Contains(request.ActionId))
+        if (request.ActionId == 0)
+            return false;
+
+        if (request.Action == P2pPresentationAction.Block)
+        {
+            if (!presentedBlocks.Add(request.ActionId))
+                return false;
+            Play(request, P2pPresentationProfiles.Get(request.Action));
+            return true;
+        }
+
+        if (presented.ContainsKey(request.ActionId) || cancelled.Contains(request.ActionId))
             return false;
 
         P2pPresentationProfile profile = P2pPresentationProfiles.Get(request.Action);

@@ -23,6 +23,11 @@ public sealed class DefenseWindow
         endsAt = now + Duration;
     }
 
+    public void End()
+    {
+        endsAt = float.NegativeInfinity;
+    }
+
     public bool TryBlock(
         float now,
         Vector3 defenderPosition,
@@ -34,7 +39,7 @@ public sealed class DefenseWindow
         if (!IsActive(now))
             return false;
 
-        endsAt = float.NegativeInfinity;
+        End();
         direction = ResolveDirection(defenderPosition, defenderForward, attackerPosition);
         return true;
     }

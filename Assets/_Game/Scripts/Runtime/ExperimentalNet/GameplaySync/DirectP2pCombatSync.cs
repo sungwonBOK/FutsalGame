@@ -76,7 +76,7 @@ public sealed class DirectP2pCombatSync : MonoBehaviour
             bool contactOver = Time.time - Time.deltaTime > pending.ContactUntil;
             if (pending.RequestSent || Time.time < pending.ContactAt || contactOver
                 || Receiver == null
-                || !Receiver.TryFindInteractionTarget(pending.ActionKind, pending.Direction, out CharacterState target)
+                || !Receiver.TryFindInteractionTarget(pending.ActionKind, GetContactDirection(pending), out CharacterState target)
                 || !target.TryGetComponent(out NetworkPlayerAgent targetAgent))
             {
                 continue;
@@ -94,9 +94,12 @@ public sealed class DirectP2pCombatSync : MonoBehaviour
 
                 PendingAction pending = pendingActions[actionId];
                 pending.RequestSent = true;
-                // 펀치는 닿을 때까지 달려온 거리가 있으므로, 피격 방향은 시작 위치가 아니라 지금 위치로 정한다.
-                if (pending.ActionKind == CombatActionKind.Punch || pending.ActionKind == CombatActionKind.CrossPunch)
+                // 펀치는 닿을 때까지 달리거나 돌아섰을 수 있으므로, 시작할 때가 아니라 지금 위치와 방향으로 정한다.
+                if (IsPunch(pending.ActionKind))
+                {
+                    pending.Direction = GetContactDirection(pending);
                     pending.Origin = transform.position;
+                }
                 pendingActions[actionId] = pending;
                 if (target.IsAIControlled)
                 {
@@ -123,6 +126,10 @@ public sealed class DirectP2pCombatSync : MonoBehaviour
         if (actionId == 0)
             actionId = ++nextActionId;
 
+        // 파워스턴은 모션이 없지만 나머지는 앞선 펀치 모션을 덮으므로, 아직 닿지 않은 펀치는 맞지 않는다.
+        if (actionKind != CombatActionKind.PowerStun)
+            DropUnlandedPunches();
+
         Vector3 normalizedDirection = CharacterMovementUtility.FlattenOrFallback(direction, transform.forward);
         PendingAction pending = new PendingAction
         {
@@ -145,6 +152,21 @@ public sealed class DirectP2pCombatSync : MonoBehaviour
             presentation?.TryPresent(new P2pPresentationRequest(actionId, P2pPresentationRouting.FromCombat(actionKind), pending.Origin));
         return true;
     }
+
+    private void DropUnlandedPunches()
+    {
+        List<uint> replaced = null;
+        foreach (KeyValuePair<uint, PendingAction> pair in pendingActions)
+            if (!pair.Value.RequestSent && IsPunch(pair.Value.ActionKind)) (replaced ??= new List<uint>()).Add(pair.Key);
+        if (replaced != null)
+            foreach (uint actionId in replaced) pendingActions.Remove(actionId);
+    }
+
+    private static bool IsPunch(CombatActionKind kind) =>
+        kind == CombatActionKind.Punch || kind == CombatActionKind.CrossPunch;
+
+    private Vector3 GetContactDirection(in PendingAction pending) =>
+        IsPunch(pending.ActionKind) && Receiver != null ? Receiver.ResolveContactDirection() : pending.Direction;
 
     public bool TryCancelPendingLocalAction(uint actionId)
     {

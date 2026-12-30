@@ -32,6 +32,35 @@ public class DefenseControllerTests
         }
     }
 
+    [Test]
+    public void DefenseChanged_ReportsTheStartAndTheBlockThatUsesItUp()
+    {
+        GameObject player = new GameObject("Player");
+
+        try
+        {
+            player.AddComponent<Rigidbody>();
+            player.AddComponent<CharacterState>();
+            CharacterMotor motor = player.AddComponent<CharacterMotor>();
+            CharacterLocomotion locomotion = player.AddComponent<CharacterLocomotion>();
+            DefenseController defense = player.AddComponent<DefenseController>();
+            InvokePrivate(motor, "Awake");
+            InvokePrivate(locomotion, "Awake");
+            InvokePrivate(defense, "Awake");
+            var changes = new System.Collections.Generic.List<bool>();
+            defense.DefenseChanged += changes.Add;
+
+            defense.TryStartDefense();
+            defense.TryBlockAttack(Vector3.forward);
+
+            Assert.That(changes, Is.EqualTo(new[] { true, false }));
+        }
+        finally
+        {
+            Object.DestroyImmediate(player);
+        }
+    }
+
     private static void InvokePrivate(object target, string methodName)
     {
         target.GetType()

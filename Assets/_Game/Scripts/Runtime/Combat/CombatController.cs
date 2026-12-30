@@ -78,6 +78,9 @@ public class CombatController : MonoBehaviour, ICombatLocalEffects, IMatchResett
         (state == null || !state.IsStunned && !state.IsGrabRestricted)
         && (locomotion == null || !locomotion.IsDodging);
 
+    /// <summary>슬라이딩하는 몸으로는 펀치를 시작할 수 없다.</summary>
+    private bool CanStartMelee => CanAct && !IsSliding;
+
     public float PunchCooldown => Config.TryGetAction(CombatActionId.BasicPunch, out CombatActionDefinition basicPunch)
         ? basicPunch.cooldown
         : Config.Punch.cooldown;
@@ -134,7 +137,7 @@ public class CombatController : MonoBehaviour, ICombatLocalEffects, IMatchResett
 
     public bool TryPunch(Vector3 actionDirection)
     {
-        if (!CanAct)
+        if (!CanStartMelee)
             return false;
         if (!Config.TryGetAction(CombatActionId.BasicPunch, out _) || !IsPunchReady)
             return false;
@@ -182,7 +185,7 @@ public class CombatController : MonoBehaviour, ICombatLocalEffects, IMatchResett
     /// <returns>쿨다운을 소비해 동작이 시작됐으면 true.</returns>
     private bool PerformMelee(CombatActionId id, CombatActionKind kind, Vector3 actionDirection)
     {
-        if (!CanAct)
+        if (!CanStartMelee)
             return false;
         if (!Config.TryGetAction(id, out CombatActionDefinition action))
             return false;
@@ -193,15 +196,20 @@ public class CombatController : MonoBehaviour, ICombatLocalEffects, IMatchResett
             return false;
         }
 
+        // 새 모션이 앞선 펀치 모션을 덮으므로, 아직 닿지 않은 펀치는 맞지 않는다.
+        pendingMelee = null;
         Vector3 lockedDirection = ResolveCombatDirection(actionDirection);
         if (Authority.Submit(kind, lockedDirection, actionDirection) != CombatSubmitResult.ResolveHere)
             return true;
 
         // 주먹이 닿는 순간에 판정해야 피격 효과와 기절이 모션과 맞는다.
-        pendingMelee = new PendingMelee(kind, lockedDirection, action.range, action.radius, Time.time + action.contactTime);
+        pendingMelee = new PendingMelee(kind, action.range, action.radius, Time.time + action.contactTime);
         ResolveDueMelee(Time.time);
         return true;
     }
+
+    /// <summary>주먹이 닿는 방향. 모션 도중 돌아서면 주먹도 몸을 따라가므로 누른 방향이 아니라 지금 보는 방향이다.</summary>
+    public Vector3 ResolveContactDirection() => ResolveCombatDirection(transform.forward);
 
     /// <summary>주먹이 닿을 시각이 된 펀치를 판정한다. 그 전에 기절하거나 잡혀 모션이 끊기면 취소한다.</summary>
     public void ResolveDueMelee(float now)
@@ -220,7 +228,7 @@ public class CombatController : MonoBehaviour, ICombatLocalEffects, IMatchResett
             return;
 
         // 팔을 뻗고 있는 동안에는 뒤늦게 들어온 상대도 맞는다.
-        CharacterState nearest = Targeting.FindNearest(transform.position + melee.Direction * melee.Range, melee.Radius);
+        CharacterState nearest = Targeting.FindNearest(transform.position + ResolveContactDirection() * melee.Range, melee.Radius);
         if (nearest != null || now >= melee.ContactAt + CombatConfig.MeleeContactDuration)
             pendingMelee = null;
         if (nearest != null)
@@ -229,7 +237,7 @@ public class CombatController : MonoBehaviour, ICombatLocalEffects, IMatchResett
 
     public bool TryCrossPunch(Vector3 actionDirection)
     {
-        if (!CanAct)
+        if (!CanStartMelee)
             return false;
         if (!Config.TryGetAction(CombatActionId.CrossPunch, out _) || !IsCrossPunchReady)
             return false;
@@ -268,6 +276,7 @@ public class CombatController : MonoBehaviour, ICombatLocalEffects, IMatchResett
 
         Vector3 lockedDirection = ResolveCombatDirection(actionDirection);
         lastSlideTime = Time.time;
+        pendingMelee = null;
 
         slideActiveUntil = Time.time + tackle.activeTime;
         slideContactAt = Time.time + tackle.contactTime;
@@ -366,7 +375,10 @@ public class CombatController : MonoBehaviour, ICombatLocalEffects, IMatchResett
             case CombatSubmitResult.Rejected: return false;
         }
 
-        return grab != null && grab.TryStart(Config.Grab, lockedDirection);
+        bool grabbed = grab != null && grab.TryStart(Config.Grab, lockedDirection);
+        if (grabbed)
+            pendingMelee = null;
+        return grabbed;
     }
 
     public bool TryCancelGrab()
@@ -458,6 +470,8 @@ public class CombatController : MonoBehaviour, ICombatLocalEffects, IMatchResett
 
         CombatHitOutcome outcome = CombatHitRules.CheckDefense(
             profile, victim, victim.GetComponent<DefenseController>(), transform.position);
+        if (outcome == CombatHitOutcome.Blocked)
+            Authority.PublishBlock(victim, transform.position);
         if (outcome != CombatHitOutcome.Hit)
             return outcome;
 
@@ -514,15 +528,13 @@ public class CombatController : MonoBehaviour, ICombatLocalEffects, IMatchResett
     private readonly struct PendingMelee
     {
         public readonly CombatActionKind Kind;
-        public readonly Vector3 Direction;
         public readonly float Range;
         public readonly float Radius;
         public readonly float ContactAt;
 
-        public PendingMelee(CombatActionKind kind, Vector3 direction, float range, float radius, float contactAt)
+        public PendingMelee(CombatActionKind kind, float range, float radius, float contactAt)
         {
             Kind = kind;
-            Direction = direction;
             Range = range;
             Radius = radius;
             ContactAt = contactAt;
