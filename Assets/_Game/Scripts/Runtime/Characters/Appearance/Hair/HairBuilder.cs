@@ -71,7 +71,10 @@ public sealed class HairBuilder
         List<HairRoot> roots = scalp.Scatter(false, recipe.Spacing * .72f, SpacingAt, 5);
         foreach (HairRoot root in roots)
         {
-            float length = LengthAt(root) * Random(card ? .78f : .9f, 1.08f);
+            float length = LengthAt(root);
+            if (IsPainted(length))
+                continue;
+            length *= Random(card ? .78f : .9f, 1.08f);
             float layer = (float)random.NextDouble();
             List<Vector3> path = Path(root, length, layer);
             if (path.Count < 2)
@@ -85,7 +88,8 @@ public sealed class HairBuilder
             if (curl > 0f)
                 Curl(path, length);
             float fine = Mathf.Lerp(.72f, 1f, Mathf.InverseLerp(.52f, .85f, root.Place.x));
-            writer.Card(path, recipe.Width * fine * Random(.85f, 1.2f), root, layer, random);
+            // 길이보다 넓은 카드는 털이 아니라 비늘처럼 보인다.
+            writer.Card(path, Mathf.Min(recipe.Width * fine * Random(.95f, 1.35f), length * .55f + .0008f), root, layer, random);
         }
         if (recipe.Gathered)
             AddTail();
@@ -116,6 +120,10 @@ public sealed class HairBuilder
         float edge = Mathf.InverseLerp(Hairline, .8f, cover);
         return length * lengthScale * Mathf.Lerp(recipe.Front > .06f && top > .5f ? .85f : .55f, 1f, edge);
     }
+
+    /// <summary>윗머리가 긴 페이드에서 짧은 옆머리는 두피에 칠한 색이 대신한다. 카드로 세우면 점처럼 흩어져 보인다.</summary>
+    private bool IsPainted(float length) =>
+        recipe.FadeTo > 0f && recipe.Kind == HairStrandKind.Card && recipe.Top > .015f && length < .0115f;
 
     private float SpacingAt(HairRoot root)
     {
@@ -152,7 +160,7 @@ public sealed class HairBuilder
         }
         // 앞머리를 내리지 않은 긴 머리는 얼굴 앞으로 떨어지지 않고 옆으로 흘러내린다.
         if (fallsBeside && position.z > .03f)
-            styled += new Vector3((position.x < recipe.PartX ? -1f : 1f) * .30f * Mathf.InverseLerp(.085f, .055f, Mathf.Abs(position.x)), 0f, 0f);
+            styled += new Vector3((position.x < recipe.PartX ? -1f : 1f) * .55f * Mathf.InverseLerp(.085f, .055f, Mathf.Abs(position.x)), 0f, 0f);
         Vector3 natural = new Vector3(position.x * .3f, -.12f, -.02f);
         return Vector3.Lerp(recipe.CombSides ? styled : natural, styled, top).normalized;
     }
@@ -164,14 +172,14 @@ public sealed class HairBuilder
             return path;
         bool tube = recipe.Kind != HairStrandKind.Card;
         int steps = tube ? Mathf.Clamp(Mathf.CeilToInt(length / (recipe.Kind == HairStrandKind.Loc ? .0095f : .0052f)), 3, 46)
-            : curl > 0f ? Mathf.Clamp(Mathf.CeilToInt(length / Mathf.Max(.0065f, recipe.CurlPitch * .26f)), 3, 18)
+            : curl > 0f ? Mathf.Clamp(Mathf.CeilToInt(length / Mathf.Max(.0022f, recipe.CurlPitch * .14f)), 4, 44)
             : Mathf.Clamp(Mathf.CeilToInt(length / .0135f), 2, 13);
         float step = length / steps, top = Topness(root);
         float front = Mathf.InverseLerp(.03f, .085f, root.Position.z) * top;
         Vector3 messy = new Vector3(Random(-1f, 1f), Random(-1f, 1f), Random(-1f, 1f)) * recipe.Mess;
         float lift = Mathf.Clamp01(Mathf.Lerp(recipe.Lift * .45f, recipe.Lift + recipe.FrontLift * front, recipe.CombSides ? 1f : top));
         Vector3 position = root.Position - root.Normal * .0015f;
-        fallsBeside = length > .10f && recipe.Comb != HairComb.Forward && recipe.Comb != HairComb.Back;
+        fallsBeside = recipe.Front * lengthScale > .10f && recipe.Comb != HairComb.Forward && recipe.Comb != HairComb.Back;
         Vector3 comb = Along(CombAt(position, top), root.Normal);
         // 윗머리는 옆으로 벌어지지 않고 위로 선다.
         Vector3 rise = (root.Normal + Vector3.up * (recipe.FlatTop > 0f ? 4f : 1.5f * top)).normalized;
@@ -190,7 +198,16 @@ public sealed class HairBuilder
             // 빗어 내린 머리는 볼륨만큼만 떠 있고 다시 머리로 붙는다.
             if (recipe.Comb != HairComb.Up && !gathered)
                 direction = (direction - away * (.55f * share * Mathf.InverseLerp(volume, volume * 2.5f + .012f, scalp.HeightAbove(position)))).normalized;
+            // 가르마 양쪽으로 넘긴 머리는 옆머리에 닿으면 귀 쪽으로 눕는다.
+            if (recipe.Comb == HairComb.Side || recipe.Comb == HairComb.Middle)
+                direction = (direction + Vector3.down * (.9f * share * Mathf.InverseLerp(.045f, .075f, Mathf.Abs(position.x)))).normalized;
             position += direction * step;
+            // 앞머리를 내리지 않은 긴 머리는 눈과 뺨을 가로지르지 않고 얼굴 옆 윤곽을 따라 내려간다.
+            if (fallsBeside && position.z > .035f)
+            {
+                float beside = .068f * Mathf.InverseLerp(.118f, .080f, position.y);
+                position.x = (root.Position.x < recipe.PartX ? -1f : 1f) * Mathf.Max(Mathf.Abs(position.x), beside);
+            }
 
             if (scalp.PushOut(ref position, clearance * Mathf.Min(1f, i * step / .012f), out Vector3 outward))
             {
@@ -219,6 +236,9 @@ public sealed class HairBuilder
         {
             if (Mathf.Abs(guide[0].y - path[0].y) > .03f)
                 continue;
+            // 가르마 건너편으로 넘어가는 가닥과 뭉치면 얼굴 한가운데로 떨어진다.
+            if (fallsBeside && guide[0].x < recipe.PartX != path[0].x < recipe.PartX)
+                continue;
             float distance = (guide[0] - path[0]).sqrMagnitude;
             if (distance >= best)
                 continue;
@@ -227,7 +247,7 @@ public sealed class HairBuilder
         }
         if (nearest == null)
             return;
-        float amount = recipe.Clump * Random(.15f, .62f);
+        float amount = recipe.Clump * Random(.45f, .92f);
         for (int i = 1; i < path.Count; i++)
         {
             float along = i / (path.Count - 1f), at = along * (nearest.Count - 1);
@@ -239,13 +259,14 @@ public sealed class HairBuilder
 
     private void Curl(List<Vector3> path, float length)
     {
+        // 긴 가닥은 마디가 성기므로, 한 바퀴를 마디 여섯 개 넘게 돌게 해 각진 고리로 보이지 않게 한다.
         float phase = Random(0f, 6.28f), pitch = recipe.CurlPitch * Random(.85f, 1.2f), size = curl * Random(.7f, 1.2f);
         float step = length / (path.Count - 1);
         for (int i = path.Count - 1; i > 0; i--)
         {
             Vector3 along = (path[i] - path[i - 1]).normalized;
             Vector3 a = Vector3.Cross(along, Mathf.Abs(along.y) < .9f ? Vector3.up : Vector3.right).normalized, b = Vector3.Cross(along, a);
-            float turn = phase + i * step / pitch * 6.28f, radius = size * Mathf.Min(1f, i * step / .015f);
+            float turn = phase + i * step / Mathf.Max(pitch, step * 6.5f) * 6.28f, radius = size * Mathf.Min(1f, i * step / .015f);
             path[i] += (a * Mathf.Cos(turn) + b * Mathf.Sin(turn)) * radius;
         }
     }
@@ -266,8 +287,8 @@ public sealed class HairBuilder
                 return root.Normal * -.004f;
             if (recipe.FlatTop > 0f && Topness(root) > .5f)
                 return Vector3.up * (Mathf.Max(0f, recipe.FlatTop - .010f - root.Position.y) * edge);
-            return root.Normal * (Mathf.Min(height * edge, length * .62f) - .0015f * (1f - edge));
-        }, position => CombAt(position, 1f));
+            return root.Normal * (Mathf.Min(height * edge, length * .28f) - .0015f * (1f - edge));
+        }, position => CombAt(position, 1f), root => IsPainted(LengthAt(root)) ? 0f : 1f);
     }
 
     private void AddTail()

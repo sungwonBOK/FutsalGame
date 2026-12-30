@@ -8,6 +8,10 @@ public sealed class AppearanceAssets : ScriptableObject
     [Header("미리보기")]
     public GameObject previewPrefab;
 
+    [Tooltip("미리보기 뒤의 경기장 배경과 발밑 바닥.")]
+    public Material portraitBackdrop;
+    public Material portraitFloor;
+
     [Header("피부 (피부색을 뺀 중립 텍스처)")]
     public Shader headComposeShader;
     public Texture2D skinFace;
@@ -35,7 +39,8 @@ public sealed class AppearanceAssets : ScriptableObject
     public Texture2D hairStrands;
     public Texture2D hairCurls;
 
-    [Header("유니폼")]
-    public Texture2D shirtBlue;
-    public Texture2D shirtRed;
+    [Header("유니폼 (팀 색은 TeamKit이 입힌다)")]
+    public Texture2D kitShirt;
+    public Texture2D kitShorts;
+    public Texture2D kitSocks;
 }

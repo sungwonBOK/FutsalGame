@@ -10,14 +10,26 @@ public sealed class CharacterAppearanceView : MonoBehaviour
     [SerializeField] private SkinnedMeshRenderer skin;
     [SerializeField] private SkinnedMeshRenderer lashes;
     [SerializeField] private SkinnedMeshRenderer shirt;
+    [SerializeField] private SkinnedMeshRenderer shorts;
+    [SerializeField] private SkinnedMeshRenderer socks;
     [SerializeField] private SkinnedMeshRenderer shoes;
 
     private static readonly int BaseMap = Shader.PropertyToID("_BaseMap");
     private static readonly int BaseColor = Shader.PropertyToID("_BaseColor");
     private static readonly int Smoothness = Shader.PropertyToID("_Smoothness");
     private static readonly int BumpMap = Shader.PropertyToID("_BumpMap");
+    private static readonly int Secondary = Shader.PropertyToID("_Secondary");
+    private static readonly int Accent = Shader.PropertyToID("_Accent");
     /// <summary>경기 중에는 멀리서 보이므로 얼굴 텍스처를 작게 쓴다.</summary>
     private const int MatchFaceSize = 1024, CloseUpFaceSize = 2048;
+
+    private enum BootPart { Upper, Overlay, Trim, Sole }
+    /// <summary>축구화 메시의 조각 순서대로 적은 부위.</summary>
+    private static readonly BootPart[] BootParts =
+    {
+        BootPart.Trim, BootPart.Overlay, BootPart.Sole, BootPart.Upper, BootPart.Trim, BootPart.Sole,
+        BootPart.Overlay, BootPart.Trim, BootPart.Trim, BootPart.Overlay, BootPart.Trim
+    };
 
     private AppearanceBoneRig rig;
     private AppearanceHeadTexture faceTexture;
@@ -57,16 +69,31 @@ public sealed class CharacterAppearanceView : MonoBehaviour
         ComposeHead();
         ApplySkin();
         ApplyHair();
-        Color boots = AppearanceOptions.BootColors[Current.GetChoice(AppearanceChoice.BootColor)];
-        for (int i = 0; i < shoes.sharedMaterials.Length; i++)
-            SetPart(shoes, i, null, boots.linear * 1.6f, .45f);
+        ApplyBoots();
     }
 
     /// <summary>팀 유니폼을 입힌다. 피부와 머리색은 팀과 상관없이 그대로 둔다.</summary>
     public void SetTeamKit(bool blueTeam)
     {
-        if (Prepare())
-            SetPart(shirt, 0, blueTeam ? assets.shirtBlue : assets.shirtRed, Vector4.one, .2f);
+        if (!Prepare())
+            return;
+        TeamKit kit = blueTeam ? TeamKit.Blue : TeamKit.Red;
+        Dress(shirt, assets.kitShirt, kit.Primary, kit.Secondary, kit.Accent);
+        Dress(shorts, assets.kitShorts, kit.Secondary, kit.Primary, kit.Accent);
+        Dress(socks, assets.kitSocks, kit.Primary, kit.Secondary, kit.Accent);
+    }
+
+    private void Dress(SkinnedMeshRenderer cloth, Texture pattern, Color primary, Color secondary, Color accent)
+    {
+        for (int i = 0; i < cloth.sharedMaterials.Length; i++)
+        {
+            block.Clear();
+            block.SetTexture(BaseMap, pattern);
+            block.SetColor(BaseColor, primary);
+            block.SetColor(Secondary, secondary);
+            block.SetColor(Accent, accent);
+            cloth.SetPropertyBlock(block, i);
+        }
     }
 
     /// <summary>광선이 닿은 얼굴의 위치를 찾는다. 커스터마이징 화면에서 얼굴을 잡을 때만 쓴다.</summary>
@@ -84,6 +111,8 @@ public sealed class CharacterAppearanceView : MonoBehaviour
     private void LateUpdate()
     {
         rig?.HoldFaceStill();
+        if (faceSize == CloseUpFaceSize)
+            rig?.StandUpright();
         if (Current != null && (faceTexture.IsLost || torsoTexture.IsLost))
             ComposeHead();
     }
@@ -103,7 +132,7 @@ public sealed class CharacterAppearanceView : MonoBehaviour
     {
         if (rig != null)
             return true;
-        if (assets == null || body == null || skin == null || lashes == null || shirt == null || shoes == null)
+        if (assets == null || body == null || skin == null || lashes == null || shirt == null || shorts == null || socks == null || shoes == null)
         {
             Debug.LogWarning("[CharacterAppearanceView] 외형 참조가 비어 있어 커스터마이징을 적용할 수 없습니다.", this);
             return false;
@@ -166,6 +195,20 @@ public sealed class CharacterAppearanceView : MonoBehaviour
                     SetPart(skin, i, assets.iris, eye.linear, .86f);
                     break;
             }
+        }
+    }
+
+    /// <summary>갑피는 고른 색, 뒤꿈치와 덧댄 곳은 그보다 짙은 색, 끈과 밑창은 색에 어울리는 흰색이나 검은색으로 칠한다.</summary>
+    private void ApplyBoots()
+    {
+        Color boot = AppearanceOptions.BootColors[Current.GetChoice(AppearanceChoice.BootColor)].linear;
+        bool dark = boot.grayscale < .1f;
+        Color deep = dark ? boot * 2.6f : boot * .38f, trim = dark ? new Color(.62f, .64f, .66f) : new Color(.80f, .81f, .83f), sole = new Color(.035f, .037f, .042f);
+        for (int i = 0; i < shoes.sharedMaterials.Length; i++)
+        {
+            BootPart part = i < BootParts.Length ? BootParts[i] : BootPart.Upper;
+            Color color = part == BootPart.Upper ? boot : part == BootPart.Overlay ? deep : part == BootPart.Trim ? trim : sole;
+            SetPart(shoes, i, null, color, part == BootPart.Upper ? .52f : .40f);
         }
     }
 

@@ -10,6 +10,7 @@ Shader "Futsal/Skin"
         [Normal] _DetailNormalMap ("Pores", 2D) = "bump" {}
         _PoreTiling ("Pore tiling", Float) = 26
         _PoreDepth ("Pore depth", Range(0,1)) = .35
+        _CoveredBelow ("Hidden by the shirt below this v", Float) = 0
         [HideInInspector] _Cull ("Cull", Float) = 2
         [HideInInspector] _Cutoff ("Cutoff", Float) = .4
     }
@@ -41,7 +42,7 @@ Shader "Futsal/Skin"
             #include "CharacterSpecular.hlsl"
 
             struct CharacterSurface { half3 albedo; half occlusion, smoothness; half3 broad; };
-            float _PoreTiling; half _PoreDepth;
+            float _PoreTiling, _CoveredBelow; half _PoreDepth;
 
             half3 ShadeLight(Light light, InputData data, CharacterSurface s)
             {
@@ -50,18 +51,22 @@ Shader "Futsal/Skin"
                 half3 facing = half3(dot(lerp(data.normalWS, s.broad, .75), light.direction),
                     dot(lerp(data.normalWS, s.broad, .35), light.direction), dot(data.normalWS, light.direction));
                 half3 diffuse = saturate((facing + wrap) / ((1 + wrap) * (1 + wrap)));
+                // 밝은 면과 그늘진 면이 넓게 나뉘어 보이도록 경계를 조금 좁힌다.
+                diffuse = lerp(diffuse, smoothstep(.04, .74, diffuse), .55);
                 half shadow = light.shadowAttenuation;
-                half3 softShadow = half3(pow(shadow, .55), shadow, shadow);
+                half3 softShadow = half3(sqrt(shadow), shadow, shadow);
                 half lit = saturate(dot(data.normalWS, light.direction));
                 half shine = GgxSpecular(data.normalWS, light.direction, data.viewDirectionWS, s.smoothness, .028) * .6 +
                     GgxSpecular(data.normalWS, light.direction, data.viewDirectionWS, saturate(s.smoothness + .22), .028) * .10;
                 return light.color * light.distanceAttenuation *
-                    (s.albedo * diffuse * softShadow + shine * lit * shadow * s.occlusion);
+                    (lerp(s.albedo * s.albedo * 1.25, s.albedo, saturate(diffuse * 1.6)) * diffuse * softShadow + shine * lit * shadow * s.occlusion);
             }
             #include "CharacterLighting.hlsl"
 
             half4 frag(Varyings input) : SV_Target
             {
+                // 체형을 줄이거나 몸을 비틀 때 셔츠 밖으로 살이 비치지 않게, 셔츠가 늘 덮는 가슴과 등은 그리지 않는다.
+                clip(frac(input.uv.y) - _CoveredBelow);
                 half4 color = SAMPLE_TEXTURE2D(_BaseMap, sampler_BaseMap, input.uv);
                 half4 relief = SAMPLE_TEXTURE2D(_BumpMap, sampler_BumpMap, input.uv);
                 half3 normalTS = UnpackNormal(relief);
@@ -75,8 +80,6 @@ Shader "Futsal/Skin"
                 s.occlusion = 1;
                 s.broad = normalize(input.normalWS);
                 half3 result = ShadeAllLights(data, s);
-                half rim = pow(1 - saturate(dot(data.normalWS, data.viewDirectionWS)), 4);
-                result += data.bakedGI * rim * .12;
                 return half4(MixFog(result, data.fogCoord), 1);
             }
             ENDHLSL

@@ -42,7 +42,8 @@ public static class AppearancePresets
     {
         var appearance = new CharacterAppearance();
         appearance.SetChoice(AppearanceChoice.SkinTone, 2);
-        appearance.SetChoice(AppearanceChoice.HairStyle, 2);
+        appearance.SetChoice(AppearanceChoice.EyeColor, 1);
+        appearance.SetChoice(AppearanceChoice.HairStyle, 27);
         appearance.SetChoice(AppearanceChoice.HairColor, 1);
         appearance.SetChoice(AppearanceChoice.BeardColor, 1);
         return appearance;
@@ -52,7 +53,7 @@ public static class AppearancePresets
     {
         int[] starter = Starters[index];
         var appearance = new CharacterAppearance();
-        ShapeFace(appearance, new Random(starter[6]), 1.1f);
+        ShapeFace(appearance, new Random(starter[6]), .8f);
         if (starter[7] == 1)
             Soften(appearance);
         ApplyBody(appearance, starter[7]);

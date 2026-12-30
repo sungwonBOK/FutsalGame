@@ -20,13 +20,16 @@ Shader "Hidden/Futsal/HeadCompose"
     {
         float4 place = tex2D(_ScalpMap, uv);
         float fade = smoothstep(_ScalpPaint.z, _ScalpPaint.w, place.g);
-        float4 hair = tex2D(_HairMask, uv);
+        // 가닥만 칠하면 점처럼 흩어져 보이므로 살짝 번진 털을 밑에 깐다.
+        float dense = saturate(max(_HairWeights.y, max(_HairWeights.z, _HairWeights.w)) - 1); // 긴 수염은 밑을 더 고르게 채운다
+        float4 hair = lerp(tex2D(_HairMask, uv), tex2Dbias(_HairMask, float4(uv, 0, 3)), .5);
+        hair.yzw = lerp(hair.yzw, smoothstep(.04, .34, tex2Dbias(_HairMask, float4(uv, 0, 5)).yzw), dense);
         // 페이드가 시작되는 곳에서는 가닥이 하나씩 드물어진다.
         float side = _ScalpPaint.x * smoothstep(0, .35, place.g + .12 + (1 - _ScalpPaint.z));
-        float scalp = lerp(side * lerp(1, hair.x, .5), _ScalpPaint.y, fade);
+        float scalp = lerp(side * lerp(1, hair.x, .3), _ScalpPaint.y, fade);
         scalp *= smoothstep(_ScalpBare.x - .05, _ScalpBare.x + .03, place.b + (_ScalpBare.x <= 0));
         scalp *= smoothstep(_ScalpBare.y - .08, _ScalpBare.y + .05, place.a + (_ScalpBare.y <= 0));
-        hair.x = max(saturate(hair.x * 1.8), .55 * smoothstep(.5, .8, place.r)) * scalp;
+        hair.x = max(saturate(hair.x * 1.8), lerp(.9, 1, fade) * smoothstep(.5, .8, place.r)) * scalp;
         hair.yzw *= _HairWeights.yzw;
         return saturate(hair);
     }
@@ -60,7 +63,7 @@ Shader "Hidden/Futsal/HeadCompose"
                 float brow = BrowAt(i.uv);
                 float beard = max(hair.y, max(hair.z, hair.w));
                 // 피부 밑에 비치는 수염 뿌리는 푸르스름하게 어둡다.
-                color = lerp(color, _BeardTint.rgb * .75 + color * float3(.10, .13, .15), beard * .92);
+                color = lerp(color, _BeardTint.rgb * lerp(.75, .35, saturate(max(_HairWeights.y, max(_HairWeights.z, _HairWeights.w)) - 1)) + color * float3(.10, .13, .15), beard * .92);
                 color = lerp(color, _HairTint.rgb * .8 + color * .08, hair.x);
                 color = lerp(color, _HairTint.rgb * .55, brow * .94);
                 float gloss = saturate(relief.a * lerp(.4, 1, relief.b) * (1 + _SkinExtra.y * .6)) * (1 - .5 * saturate(hair.x + brow + beard));

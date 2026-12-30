@@ -17,6 +17,7 @@ public sealed class AppearancePreviewStage : IDisposable
     private readonly RenderTexture texture;
     private readonly List<RenderTexture> captures = new List<RenderTexture>();
     private readonly Animator[] animators;
+    private readonly PortraitSet set;
     private float yaw = 18f;
     private float pitch;
     private float zoom = 1f;
@@ -25,13 +26,13 @@ public sealed class AppearancePreviewStage : IDisposable
 
     public Texture Texture => texture;
 
-    public AppearancePreviewStage(GameObject prefab, int width, int height)
+    public AppearancePreviewStage(AppearanceAssets scenery, int width, int height)
     {
         root = new GameObject("Appearance Preview Stage");
         root.transform.position = Origin;
         turntable = new GameObject("Turntable").transform;
         turntable.SetParent(root.transform, false);
-        GameObject model = UnityEngine.Object.Instantiate(prefab, turntable);
+        GameObject model = UnityEngine.Object.Instantiate(scenery.previewPrefab, turntable);
         // 프리팹 안의 모델은 게임 캡슐에 맞춰 0.11m 내려가 있으므로 발이 바닥에 오게 올린다.
         model.transform.localPosition = new Vector3(0f, 0.11f, 0f);
         view = model.GetComponent<CharacterAppearanceView>();
@@ -40,9 +41,6 @@ public sealed class AppearancePreviewStage : IDisposable
         animators = model.GetComponentsInChildren<Animator>();
         foreach (Animator animator in animators)
             animator.cullingMode = AnimatorCullingMode.AlwaysAnimate;
-
-        AddLight("Key", new Vector3(1.6f, 2.6f, 2.2f), 5.5f);
-        AddLight("Fill", new Vector3(-2f, 1.6f, 1.8f), 3f);
 
         texture = new RenderTexture(width, height, 24, Opaque) { antiAliasing = 4, name = "Appearance Preview" };
         camera = new GameObject("Preview Camera").AddComponent<Camera>();
@@ -54,6 +52,8 @@ public sealed class AppearancePreviewStage : IDisposable
         camera.fieldOfView = 24f;
         camera.targetTexture = texture;
         Frame();
+        set = new PortraitSet(root.transform, camera, scenery);
+        PortraitSet.Admit(model);
     }
 
     public void Show(CharacterAppearance appearance) => view.Apply(appearance);
@@ -161,21 +161,12 @@ public sealed class AppearancePreviewStage : IDisposable
         }
     }
 
-    private void AddLight(string name, Vector3 position, float intensity)
-    {
-        Light light = new GameObject(name).AddComponent<Light>();
-        light.transform.SetParent(root.transform, false);
-        light.transform.localPosition = position;
-        light.type = LightType.Point;
-        light.range = 9f;
-        light.intensity = intensity;
-    }
-
     public void Dispose()
     {
         camera.targetTexture = null;
         while (captures.Count > 0)
             ReleaseCapture(captures[0]);
+        set.Dispose();
         texture.Release();
         UnityEngine.Object.Destroy(texture);
         root.SetActive(false); // Destroy는 프레임 끝에 처리되므로, 그 사이 다른 미리보기에 찍히지 않게 먼저 숨긴다.

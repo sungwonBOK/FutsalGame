@@ -129,22 +129,40 @@ public sealed class AppearanceBoneRig
         new Segment(AppearanceSlider.ForearmSize, V(0, .2f, .2f), "*ForearmBend", "*ForearmTwist", "*Hand")
     };
 
-    /// <summary>원본 모델은 보디빌더에 가까우므로, 슬라이더 0이 평범한 선수의 몸이 되도록 기준을 옮긴다.</summary>
-    private static float AmountOf(CharacterAppearance appearance, AppearanceSlider slider) => appearance.GetSlider(slider) + slider switch
+    /// <summary>
+    /// 원본 모델은 보디빌더 몸에 작은 머리, 작은 눈, 큰 코와 입을 가졌다. 슬라이더 0이 균형 잡힌 선수가 되도록 기준을 옮긴다.
+    /// </summary>
+    private static readonly Dictionary<AppearanceSlider, float> Baseline = new Dictionary<AppearanceSlider, float>
     {
-        AppearanceSlider.ShoulderWidth => -.55f,
-        AppearanceSlider.NeckThickness => -.75f,
-        AppearanceSlider.ChestSize => -.65f,
-        AppearanceSlider.ArmThickness => -.75f,
-        AppearanceSlider.LegThickness => -.35f,
-        _ => 0f
+        { AppearanceSlider.HeadSize, 1.8f }, { AppearanceSlider.ShoulderWidth, -1.1f }, { AppearanceSlider.NeckThickness, -1.35f },
+        { AppearanceSlider.ChestSize, -1.5f }, { AppearanceSlider.WaistSize, -1.35f }, { AppearanceSlider.HipSize, -.9f },
+        { AppearanceSlider.ArmThickness, -1.15f }, { AppearanceSlider.ForearmSize, -.35f }, { AppearanceSlider.LegThickness, -1.0f }, { AppearanceSlider.CalfSize, -.45f }, { AppearanceSlider.HandSize, -.55f },
+        { AppearanceSlider.HeadWidth, -.35f }, { AppearanceSlider.HeadLength, -.35f }, { AppearanceSlider.Cheekbones, .3f }, { AppearanceSlider.CheekFullness, -.55f },
+        { AppearanceSlider.JawWidth, -.45f }, { AppearanceSlider.ChinForward, .35f }, { AppearanceSlider.ChinWidth, -.15f }, { AppearanceSlider.ChinLength, -.35f },
+        { AppearanceSlider.BrowHeight, -.55f }, { AppearanceSlider.EyeSize, .95f }, { AppearanceSlider.EyeOpen, -.3f },
+        { AppearanceSlider.NoseWidth, -1.0f }, { AppearanceSlider.NoseLength, -.4f }, { AppearanceSlider.NostrilSize, -.6f }, { AppearanceSlider.BridgeHeight, .35f },
+        { AppearanceSlider.BridgeWidth, -.35f }, { AppearanceSlider.UpperLip, -.65f }, { AppearanceSlider.LowerLip, -.65f },
+        { AppearanceSlider.MouthWidth, -.25f }, { AppearanceSlider.LipForward, -.55f },
+        { AppearanceSlider.EarSize, -.55f }, { AppearanceSlider.EarAngle, -.6f }
     };
+
+    /// <summary>원본 축구화가 몸에 비해 커서 줄이고, 발목이 떠오른 만큼 몸을 내린다.</summary>
+    private const float FootScale = .9f, AnkleHeight = .116f;
+
+    /// <summary>대기 동작의 굽은 등과 앞으로 빠진 목을 펴는 회전(도). pitch는 음수가 뒤로 젖히고, roll은 양수가 왼쪽 팔을 몸에 붙이는 방향이다.</summary>
+    private static readonly (string bone, float pitch, float roll)[] Upright =
+    {
+        ("chestLower", -8f, 0f), ("neckLower", -9f, 0f), (HeadBone, 15f, 0f), ("lShldrBend", 7f, 7f), ("rShldrBend", 7f, -7f)
+    };
+
+    private static float AmountOf(CharacterAppearance appearance, AppearanceSlider slider) =>
+        appearance.GetSlider(slider) + (Baseline.TryGetValue(slider, out float shift) ? shift : 0f);
 
     private sealed class Bone
     {
         public Transform Transform;
         public float Side; // -1 왼쪽, 1 오른쪽, 0 가운데
-        public bool Turns;
+        public bool Turns, IsFoot;
         public Vector3 RestPosition, RestScale;
         public Quaternion RestRotation;
         public readonly List<Edit> Edits = new List<Edit>();
@@ -172,9 +190,10 @@ public sealed class AppearanceBoneRig
     private static readonly string[] StillBones = { "lowerJaw", "lEye", "rEye" };
 
     private readonly List<(Transform bone, Quaternion rest)> stillBones = new List<(Transform, Quaternion)>();
+    private readonly List<(Transform bone, float pitch, float roll)> upright = new List<(Transform, float, float)>();
     private readonly List<Bone> bones = new List<Bone>();
     private readonly Transform body;
-    private readonly Vector3 bodyRestScale;
+    private readonly Vector3 bodyRestScale, bodyRestPosition;
 
     public Transform Head { get; }
     /// <summary>모델에 없어서 적용할 수 없는 뼈 이름. 모델 교체 때 빠진 항목을 찾는 데 쓴다.</summary>
@@ -185,6 +204,7 @@ public sealed class AppearanceBoneRig
     {
         this.body = body;
         bodyRestScale = body.localScale;
+        bodyRestPosition = body.localPosition;
         var transforms = new Dictionary<string, Transform>();
         foreach (Transform child in body.GetComponentsInChildren<Transform>(true))
             transforms.TryAdd(child.name, child);
@@ -212,6 +232,9 @@ public sealed class AppearanceBoneRig
             else
                 missing.Add(name);
         }
+        foreach ((string name, float pitch, float roll) in Upright)
+            if (transforms.TryGetValue(name, out Transform part))
+                upright.Add((part, pitch, roll));
         MissingBones = missing;
         Head = transforms.TryGetValue(HeadBone, out Transform head) ? head : null;
 
@@ -246,6 +269,7 @@ public sealed class AppearanceBoneRig
                 {
                     Transform = target,
                     Side = side,
+                    IsFoot = name.EndsWith("Foot"),
                     RestPosition = target.localPosition,
                     RestScale = target.localScale,
                     RestRotation = target.localRotation
@@ -262,6 +286,7 @@ public sealed class AppearanceBoneRig
         float height = 1f + .05f * appearance.GetSlider(AppearanceSlider.BodyHeight);
         float build = 1f + .09f * appearance.GetSlider(AppearanceSlider.BodyBuild);
         body.localScale = Vector3.Scale(bodyRestScale, new Vector3(height * build, height, height * build));
+        body.localPosition = bodyRestPosition + Vector3.down * (AnkleHeight * (1f - FootScale) * height);
 
         foreach (Bone bone in bones)
         {
@@ -284,7 +309,9 @@ public sealed class AppearanceBoneRig
             Vector3 position = bone.RestPosition + move;
             foreach (SegmentLink link in bone.Links)
             {
-                Vector3 growth = Vector3.one + link.Scale * AmountOf(appearance, link.Slider);
+                // 기준 체형 위에 슬라이더를 곱해, 기준을 많이 줄여도 슬라이더 끝에서 지나치게 가늘어지지 않게 한다.
+                Baseline.TryGetValue(link.Slider, out float shift);
+                Vector3 growth = Vector3.Scale(Vector3.one + link.Scale * shift, Vector3.one + link.Scale * appearance.GetSlider(link.Slider));
                 var inverse = new Vector3(1f / growth.x, 1f / growth.y, 1f / growth.z);
                 if (link.Grows)
                     scale = Vector3.Scale(scale, growth);
@@ -293,6 +320,8 @@ public sealed class AppearanceBoneRig
                 if (link.Restores)
                     scale = Vector3.Scale(scale, inverse);
             }
+            if (bone.IsFoot)
+                scale *= FootScale;
             bone.Transform.localPosition = position;
             bone.Transform.localScale = Vector3.Scale(bone.RestScale, scale);
             // 목·머리·팔다리처럼 Animator가 돌리는 뼈의 회전은 건드리지 않는다.
@@ -306,6 +335,13 @@ public sealed class AppearanceBoneRig
     {
         foreach ((Transform bone, Quaternion rest) in stillBones)
             bone.localRotation = rest;
+    }
+
+    /// <summary>미리보기에서 등을 펴고 서게 한다. Animator가 포즈를 쓴 뒤(LateUpdate)에 부른다.</summary>
+    public void StandUpright()
+    {
+        foreach ((Transform bone, float pitch, float roll) in upright)
+            bone.rotation = Quaternion.AngleAxis(roll, body.forward) * Quaternion.AngleAxis(pitch, body.right) * bone.rotation;
     }
 
     private static Vector3 V(float x, float y, float z) => new Vector3(x, y, z);

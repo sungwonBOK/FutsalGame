@@ -18,14 +18,14 @@ def column(rng, index, curly):
     for s in range(count):
         level = s / count; start = rng.uniform(.10, .90) * w
         reach = 1.2 if index == 0 else rng.uniform(.55, 1.0) if s < count * .6 else rng.uniform(.75, 1.0)
-        thick = rng.uniform(1.6, 3.4) * (1.6 if index == 0 else 1)
-        if curly: path = start + rng.uniform(5, 15) * np.sin(v * rng.uniform(26, 52) + rng.uniform(0, 7)) * np.minimum(1, v * 6) + rng.normal(0, 8) * v
+        thick = rng.uniform(2.2, 5.0) * (1.6 if index == 0 else 1)
+        if curly: path = start + rng.uniform(5, 13) * np.sin(v * rng.uniform(14, 26) + rng.uniform(0, 7)) * np.minimum(1, v * 6) + rng.normal(0, 8) * v
         else: path = start + rng.normal(0, 13) * v ** 1.5 + rng.uniform(0, 3.5) * np.sin(v * rng.uniform(3, 9) + rng.uniform(0, 7))
         path = w / 2 + (path - w / 2) * (1 - .35 * v * (index > 0))
-        half = thick * np.clip((reach - v) / .30, 0, 1) ** .7
+        half = thick * np.clip((reach - v) / .45, 0, 1) ** .8
         cover = np.clip(half[:, None] + .7 - abs(X[None] - path[:, None]), 0, 1)
         round_ = 1 - .35 * np.clip(abs(X[None] - path[:, None]) / (half[:, None] + .5), 0, 1) ** 2
-        tone = rng.uniform(.55, 1.0) * round_
+        tone = rng.uniform(.68, 1.0) * round_
         shade = shade * (1 - cover) + tone * cover; depth = depth * (1 - cover) + (.35 + .65 * level) * cover; alpha = np.maximum(alpha, cover)
     if index == 0:
         near = nd.distance_transform_edt(alpha < .5, return_distances=False, return_indices=True)

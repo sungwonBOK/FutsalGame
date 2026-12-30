@@ -50,7 +50,7 @@ public static class BeardStyles
         float scale = Mathf.Pow(1.8f, length);
         var random = new System.Random(29);
         var writer = new HairMeshWriter();
-        List<HairRoot> roots = scalp.Scatter(true, .0030f, root => LengthAt(recipe, root) > .003f ? Mathf.Lerp(.0030f, .0040f, LengthAt(recipe, root) / .03f) : 0f, 7);
+        List<HairRoot> roots = scalp.Scatter(true, .0024f, root => LengthAt(recipe, root) > .003f ? Mathf.Lerp(.0024f, .0032f, LengthAt(recipe, root) / .03f) : 0f, 7);
         foreach (HairRoot root in roots)
         {
             float grown = LengthAt(recipe, root) * scale * Random(.7f, 1.1f);
@@ -58,7 +58,7 @@ public static class BeardStyles
             Vector3 outward = root.Normal, down = lip
                 ? new Vector3(Mathf.Sign(root.Position.x) * Mathf.InverseLerp(0f, .02f, Mathf.Abs(root.Position.x)) * .9f, -.75f, 0f)
                 : new Vector3(-root.Position.x * (1f - recipe.Spread) * 6f, -1f, .12f);
-            Vector3 direction = (outward * (lip ? .12f : .30f) + down.normalized * .9f + new Vector3(Random(-1f, 1f), Random(-1f, 1f), Random(-1f, 1f)) * .16f).normalized;
+            Vector3 direction = (outward * (lip ? .10f : .20f) + down.normalized * .9f + new Vector3(Random(-1f, 1f), Random(-1f, 1f), Random(-1f, 1f)) * .11f).normalized;
             int steps = Mathf.Clamp(Mathf.CeilToInt(grown / .007f), 2, 10);
             Vector3 position = root.Position - outward * .001f;
             var path = new List<Vector3> { position };
@@ -75,7 +75,7 @@ public static class BeardStyles
                 float turn = phase + i * 1.9f;
                 path.Add(position + new Vector3(Mathf.Cos(turn), 0f, Mathf.Sin(turn)) * (recipe.Curl * i / steps));
             }
-            writer.Card(path, Random(.0030f, .0048f), root, (float)random.NextDouble() * .8f, random);
+            writer.Card(path, Random(.0019f, .0031f), root, (float)random.NextDouble() * .8f, random);
         }
         return writer.Finish("Beard " + recipe.Name);
 

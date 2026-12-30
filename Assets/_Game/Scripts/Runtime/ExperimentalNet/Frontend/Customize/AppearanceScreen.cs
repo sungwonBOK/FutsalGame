@@ -102,7 +102,7 @@ internal sealed class AppearanceScreen : MonoBehaviour
         }
 
         editSession = new AppearanceEditSession(AppearanceStorage.Load());
-        previewStage = new AppearancePreviewStage(assets.previewPrefab, 1120, 1240);
+        previewStage = new AppearancePreviewStage(assets, 1120, 1240);
         sculptTool = new FaceSculptTool(previewStage, editSession);
         thumbnails = new AppearanceThumbnails(assets.previewPrefab);
         lookTabs = new AppearanceLookTabs(ui, editSession, thumbnails, ShowEdited);

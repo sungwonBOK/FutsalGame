@@ -17,7 +17,7 @@ internal sealed class PregameHeroCard : MonoBehaviour
         RectTransform frame = Frame(parent, "My player", x, y, width, height);
         RectTransform view = Rect(frame, "Character", 2, 2, width - 4, height - 4);
         var card = view.gameObject.AddComponent<PregameHeroCard>();
-        card.stage = new AppearancePreviewStage(assets.previewPrefab, (int)(width - 4) * 2, (int)(height - 4) * 2);
+        card.stage = new AppearancePreviewStage(assets, (int)(width - 4) * 2, (int)(height - 4) * 2);
         var image = view.gameObject.AddComponent<RawImage>();
         image.texture = card.stage.Texture;
         image.raycastTarget = false;

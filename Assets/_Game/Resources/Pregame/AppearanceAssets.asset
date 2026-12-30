@@ -13,6 +13,8 @@ MonoBehaviour:
   m_Name: AppearanceAssets
   m_EditorClassIdentifier: FutsalGame.Runtime::AppearanceAssets
   previewPrefab: {fileID: 4877354051337736384, guid: c2fd7ea294f479840a9edd740d23eb11, type: 3}
+  portraitBackdrop: {fileID: 2100000, guid: c504a175e6ed4b042b6fc32f68662b41, type: 2}
+  portraitFloor: {fileID: 2100000, guid: ef81e5f9fcdaae5468962f8082e8ad45, type: 2}
   headComposeShader: {fileID: 4800000, guid: 2f2651e9591177a45b2a875b212493f7, type: 3}
   skinFace: {fileID: 2800000, guid: e86f95c02e2a9654cb7768189b06d6e2, type: 3}
   skinTorso: {fileID: 2800000, guid: ec380d0992b2ad1469e4f77a8b6d229d, type: 3}
@@ -31,5 +33,6 @@ MonoBehaviour:
   hair: {fileID: 2100000, guid: b2bfcb116a764ba44b79ff9f1b7cd48d, type: 2}
   hairStrands: {fileID: 2800000, guid: 9d09ceef8a28c3c43a297e730112b41b, type: 3}
   hairCurls: {fileID: 2800000, guid: b0d67cd3514e133408d2e54ade31461d, type: 3}
-  shirtBlue: {fileID: 2800000, guid: 835235071d346da4fb086896b979f073, type: 3}
-  shirtRed: {fileID: 2800000, guid: 2235f9f24a1149345b20524333142c9b, type: 3}
+  kitShirt: {fileID: 2800000, guid: 8553d37245ba72747a95aa1706111922, type: 3}
+  kitShorts: {fileID: 2800000, guid: fa3655cf7eb9bf54b8db6df3f22b429a, type: 3}
+  kitSocks: {fileID: 2800000, guid: 6b309218b6cd1ee4885d25fcc5e7cfbc, type: 3}
