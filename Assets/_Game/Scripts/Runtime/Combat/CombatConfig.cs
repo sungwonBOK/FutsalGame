@@ -127,7 +127,7 @@ public class CombatConfig : ScriptableObject
 
     [Header("Stun Protection")]
     [Tooltip("기절이 풀린 뒤 다시 기절하지 않는 시간(초). 0보다 크면 기절 중에 맞아도 기절이 길어지지 않는다. 피격 효과와 넉백은 그대로 나온다.")]
-    [Min(0f)] public float StunProtectionTime = 0f;
+    [Min(0f)] public float StunProtectionTime = 0.7f;
 
     /// <summary>펀치 모션을 원래 빠르기로 재생할 때 주먹이 닿는 시각(초). 애니메이션을 바꾸면 다시 잰다.</summary>
     public const float NaturalPunchContactTime = 0.52f;
