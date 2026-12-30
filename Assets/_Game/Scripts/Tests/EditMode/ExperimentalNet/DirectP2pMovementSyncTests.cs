@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Reflection;
 using NUnit.Framework;
 using UnityEngine;
 
@@ -48,6 +49,34 @@ public sealed class DirectP2pMovementSyncTests
 
             Assert.That(sync.RemoteSnapshots.HasSnapshot, Is.True);
             Assert.That(sync.RemoteSnapshots.Latest.Position, Is.EqualTo(new Vector3(5f, 0f, 6f)));
+        }
+        finally
+        {
+            UnityEngine.Object.DestroyImmediate(gameObject);
+        }
+    }
+
+    [Test]
+    public void AnAiOwnedByTheHost_IgnoresTheHostPlayersMovement()
+    {
+        GameObject gameObject = new GameObject("movement-test");
+        try
+        {
+            FakeGameplayTransport transport = new FakeGameplayTransport();
+            const BindingFlags Private = BindingFlags.Instance | BindingFlags.NonPublic;
+            // 테스트 어셈블리는 Netcode를 참조하지 않으므로 이름으로 찾는다.
+            Type agentType = typeof(DirectP2pMovementSync).Assembly.GetType("NetworkPlayerAgent", throwOnError: true);
+            Component agent = gameObject.AddComponent(agentType);
+            object controlledByAI = agentType.GetField("controlledByAI", Private).GetValue(agent);
+            controlledByAI.GetType().GetProperty("Value").SetValue(controlledByAI, true);
+            DirectP2pMovementSync sync = gameObject.AddComponent<DirectP2pMovementSync>();
+            typeof(DirectP2pMovementSync).GetField("playerAgent", Private).SetValue(sync, agent);
+            sync.ConfigureForTesting(transport, ownerPeerId: 0, isLocalHuman: false);
+            Assert.That(P2pSnapshotCodec.TryEncode(new P2pPlayerSnapshot(4, new Vector3(5f, 0f, 6f), 90f), out byte[] payload), Is.True);
+
+            transport.RaisePacket(0, new GameplayPacket(GameplayPacketType.MovementSnapshot, payload));
+
+            Assert.That(sync.RemoteSnapshots.HasSnapshot, Is.False);
         }
         finally
         {

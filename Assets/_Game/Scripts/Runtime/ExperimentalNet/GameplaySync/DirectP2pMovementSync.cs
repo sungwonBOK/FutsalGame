@@ -22,6 +22,9 @@ public sealed class DirectP2pMovementSync : MonoBehaviour
     public P2pRemoteSnapshotBuffer RemoteSnapshots => remoteSnapshots;
     public Vector3 RemotePlanarVelocity => remotePlanarVelocity;
 
+    /// <summary>AI는 방장 소유라 방장과 번호가 같다. 방장의 이동 정보를 AI에 적용하지 않게 구분한다.</summary>
+    private bool IsAI => playerAgent != null && playerAgent.IsAIControlled;
+
     private void Awake()
     {
         playerAgent = GetComponent<NetworkPlayerAgent>();
@@ -40,7 +43,7 @@ public sealed class DirectP2pMovementSync : MonoBehaviour
         }
 
         bool useDirect = transport != null && transport.IsReady && playerAgent != null && playerAgent.IsSpawned
-            && (isLocalHuman || (playerAgent != null && !playerAgent.IsOwner && !playerAgent.IsAIControlled));
+            && (isLocalHuman || (!playerAgent.IsOwner && !IsAI));
         if (ngoTransform != null)
             ngoTransform.enabled = !useDirect;
 
@@ -51,7 +54,7 @@ public sealed class DirectP2pMovementSync : MonoBehaviour
 
     private void FixedUpdate()
     {
-        if (testingConfigured || transport == null || !transport.IsReady || isLocalHuman || !remoteSnapshots.HasSnapshot)
+        if (testingConfigured || transport == null || !transport.IsReady || isLocalHuman || IsAI || !remoteSnapshots.HasSnapshot)
         {
             remotePlanarVelocity = Vector3.zero;
             return;
@@ -111,7 +114,7 @@ public sealed class DirectP2pMovementSync : MonoBehaviour
 
     private void HandlePacketReceived(ulong senderPeerId, GameplayPacket packet)
     {
-        if (isLocalHuman || senderPeerId != ownerPeerId || packet.Type != GameplayPacketType.MovementSnapshot
+        if (isLocalHuman || IsAI || senderPeerId != ownerPeerId || packet.Type != GameplayPacketType.MovementSnapshot
             || !P2pSnapshotCodec.TryDecode(packet.Payload, out P2pPlayerSnapshot snapshot))
             return;
 
