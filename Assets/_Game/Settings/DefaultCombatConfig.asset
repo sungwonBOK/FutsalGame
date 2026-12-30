@@ -32,7 +32,7 @@ MonoBehaviour:
     ballKnockbackForce: 0
     animationTrigger: Punch
     animationSpeed: 1
-    contactTime: 0.52
+    contactTime: 0.3
   - id: 1
     cooldown: 1.2
     range: 0.7
@@ -43,7 +43,7 @@ MonoBehaviour:
     ballKnockbackForce: 6
     animationTrigger: CrossPunch
     animationSpeed: 2
-    contactTime: 0.52
+    contactTime: 0.3
   Tackle:
     prepareTime: 0
     activeTime: 0.35

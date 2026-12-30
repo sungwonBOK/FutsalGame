@@ -104,11 +104,11 @@ public class CombatConfig : ScriptableObject
         new CombatActionDefinition(CombatActionId.BasicPunch, 1.2f,
             0.7f, 0.4f,
             4f, 1f, false, 0f,
-            "Punch", 1f, 0.52f),
+            "Punch", 1f, 0.3f),
         new CombatActionDefinition(CombatActionId.CrossPunch, 1.2f,
             0.7f, 0.4f,
             8f, 1f, true, 6f,
-            "CrossPunch", 2f, 0.52f)
+            "CrossPunch", 2f, 0.3f)
     };
 
     [Header("Tackle")]
