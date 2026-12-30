@@ -118,6 +118,8 @@ public static partial class ArenaTexturePainter
         });
         Texture2D texture = Save(path, width, height, pixels, importer =>
         {
+            // 크기가 바뀌면 한 바퀴 반복 횟수가 어긋나 모서리에서 글자가 끊긴다.
+            importer.npotScale = TextureImporterNPOTScale.None;
             importer.sRGBTexture = false;
             importer.textureCompression = TextureImporterCompression.Uncompressed;
         });
