@@ -26,10 +26,10 @@ Shader "Hidden/Futsal/HeadCompose"
         hair.yzw = lerp(hair.yzw, smoothstep(.04, .34, tex2Dbias(_HairMask, float4(uv, 0, 5)).yzw), dense);
         // 페이드가 시작되는 곳에서는 가닥이 하나씩 드물어진다.
         float side = _ScalpPaint.x * smoothstep(0, .35, place.g + .12 + (1 - _ScalpPaint.z));
-        float scalp = lerp(side * lerp(1, hair.x, .5), _ScalpPaint.y, fade);
+        float scalp = lerp(side * lerp(1, hair.x, .3), _ScalpPaint.y, fade);
         scalp *= smoothstep(_ScalpBare.x - .05, _ScalpBare.x + .03, place.b + (_ScalpBare.x <= 0));
         scalp *= smoothstep(_ScalpBare.y - .08, _ScalpBare.y + .05, place.a + (_ScalpBare.y <= 0));
-        hair.x = max(saturate(hair.x * 1.8), .55 * smoothstep(.5, .8, place.r)) * scalp;
+        hair.x = max(saturate(hair.x * 1.8), lerp(.9, 1, fade) * smoothstep(.5, .8, place.r)) * scalp;
         hair.yzw *= _HairWeights.yzw;
         return saturate(hair);
     }

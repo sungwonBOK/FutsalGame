@@ -136,13 +136,13 @@ public class CharacterAppearanceTests
             var appearance = new CharacterAppearance();
             var rig = new AppearanceBoneRig(body);
             rig.Apply(appearance);
-            Vector3 before = hand.position;
+            Vector3 before = hand.position, size = hand.lossyScale;
 
             appearance.SetSlider(AppearanceSlider.ArmThickness, 1f);
             rig.Apply(appearance);
 
             Assert.Less(Vector3.Distance(before, hand.position), 0.001f);
-            Assert.Less(Vector3.Distance(Vector3.one, hand.lossyScale), 0.001f);
+            Assert.Less(Vector3.Distance(size, hand.lossyScale), 0.001f);
         }
         finally
         {

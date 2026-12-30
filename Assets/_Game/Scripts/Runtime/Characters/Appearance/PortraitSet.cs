@@ -25,7 +25,7 @@ public sealed class PortraitSet : IDisposable
         // 앞 위쪽의 따뜻한 주조명이 얼굴에 그늘을 만들고, 뒤쪽 두 빛이 윤곽을 따라 테두리를 그린다.
         AddLight(root, "Key", new Vector3(1.95f, 2.65f, 1.75f), new Vector3(0f, 1.35f, 0f), 8.2f, new Color(1f, .90f, .78f), true);
         AddLight(root, "Fill", new Vector3(-2.1f, 1.55f, 1.9f), new Vector3(0f, 1.2f, 0f), 2.6f, new Color(.74f, .86f, 1f), false);
-        AddLight(root, "Rim cool", new Vector3(-1.5f, 2.35f, -1.7f), new Vector3(0f, 1.3f, 0f), 22f, new Color(.42f, .84f, 1f), true);
+        AddLight(root, "Rim cool", new Vector3(-1.5f, 2.35f, -1.7f), new Vector3(0f, 1.3f, 0f), 12f, new Color(.42f, .84f, 1f), true);
         AddLight(root, "Rim warm", new Vector3(1.75f, 1.9f, -1.5f), new Vector3(0f, 1.2f, 0f), 13f, new Color(1f, .62f, .34f), false);
 
         // 이 카메라가 있는 자리에서만 듣는 보정이라 경기 화면에는 영향이 없다.

@@ -91,7 +91,7 @@ public sealed class HairMeshWriter
     }
 
     /// <summary>두피를 offset만큼 띄운 불투명한 껍질.</summary>
-    public void Shell(List<HairRoot> corners, List<int> indices, Func<HairRoot, Vector3> offset, Func<Vector3, Vector3> comb)
+    public void Shell(List<HairRoot> corners, List<int> indices, Func<HairRoot, Vector3> offset, Func<Vector3, Vector3> comb, Func<HairRoot, float> density)
     {
         int first = vertices.Count;
         foreach (HairRoot corner in corners)
@@ -99,7 +99,7 @@ public sealed class HairMeshWriter
             Vector3 along = Vector3.ProjectOnPlane(comb(corner.Position), corner.Normal).normalized;
             Vector3 position = corner.Position + offset(corner);
             // 셰이더가 v의 정수 자리 4를 보고 껍질로 그리며, 소수 자리는 털이 덮은 정도다. 경계로 갈수록 성기다.
-            float cover = Mathf.InverseLerp(.50f, .82f, corner.Place.x);
+            float cover = Mathf.InverseLerp(.50f, .82f, corner.Place.x) * density(corner);
             Vertex(position, corner.Normal, along, new Vector2(.5f / TextureColumns, Depths + .01f + .98f * cover), corner);
         }
         foreach (int index in indices)

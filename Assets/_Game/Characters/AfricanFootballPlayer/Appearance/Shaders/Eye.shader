@@ -55,7 +55,7 @@ Shader "Futsal/Eye"
                 InitializeBakedGIData(input, data);
                 CharacterSurface s;
                 // 윗눈꺼풀과 속눈썹이 눈알 위쪽에 드리우는 그늘.
-                s.occlusion = lerp(.42, 1, smoothstep(.62, .02, data.normalWS.y));
+                s.occlusion = lerp(.34, 1, smoothstep(.48, -.06, data.normalWS.y));
                 s.smoothness = _Smoothness;
                 if (uv.y < .5)
                 {

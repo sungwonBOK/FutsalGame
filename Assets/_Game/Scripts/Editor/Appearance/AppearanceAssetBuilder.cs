@@ -254,6 +254,7 @@ public static class AppearanceAssetBuilder
                 // 얼굴은 모공을 직접 그려 두었으므로 반복 무늬를 아주 약하게만 더한다.
                 material.SetFloat("_PoreDepth", part == "Face" ? .10f : .45f);
                 material.SetFloat("_PoreTiling", part == "Face" ? 30f : 22f);
+                material.SetFloat("_CoveredBelow", part == "Torso" ? .70f : 0f);
             });
         foreach (string part in new[] { "Pupils", "Sclera" })
             parts[part] = LoadMaterial(part, material => material.shader = Shader.Find("Futsal/Eye"));

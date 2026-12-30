@@ -54,7 +54,6 @@ public static class AppearancePresets
         int[] starter = Starters[index];
         var appearance = new CharacterAppearance();
         ShapeFace(appearance, new Random(starter[6]), .8f);
-        Define(appearance);
         if (starter[7] == 1)
             Soften(appearance);
         ApplyBody(appearance, starter[7]);
@@ -119,21 +118,6 @@ public static class AppearancePresets
             face.SetSlider(slider, body.GetSlider(slider));
         face.SetChoice(AppearanceChoice.BootColor, body.GetChoice(AppearanceChoice.BootColor));
         return face;
-    }
-
-    /// <summary>밋밋한 원래 얼굴에서 볼살을 덜고 눈과 턱선을 또렷하게 한 쪽으로 옮긴다.</summary>
-    private static void Define(CharacterAppearance appearance)
-    {
-        foreach ((AppearanceSlider slider, float amount) in new[]
-        {
-            (AppearanceSlider.HeadWidth, -.30f), (AppearanceSlider.CheekFullness, -.45f), (AppearanceSlider.Cheekbones, .25f),
-            (AppearanceSlider.JawWidth, -.10f), (AppearanceSlider.ChinForward, .20f), (AppearanceSlider.ChinLength, .10f),
-            (AppearanceSlider.BrowHeight, -.25f), (AppearanceSlider.BrowDepth, .20f), (AppearanceSlider.EyeSize, .35f),
-            (AppearanceSlider.NoseWidth, -.40f), (AppearanceSlider.BridgeHeight, .25f), (AppearanceSlider.NostrilSize, -.25f),
-            (AppearanceSlider.UpperLip, -.20f), (AppearanceSlider.LowerLip, -.20f), (AppearanceSlider.MouthCorners, .15f),
-            (AppearanceSlider.NeckThickness, -.15f)
-        })
-            appearance.SetSlider(slider, appearance.GetSlider(slider) + amount);
     }
 
     /// <summary>눈썹뼈와 턱이 덜 두드러지고 눈과 입술이 도드라진 얼굴로 옮긴다.</summary>

@@ -6,8 +6,8 @@ using UnityEngine;
 public static class ShirtDrape
 {
     private const int Columns = 72, Rows = 48;
-    private const float Ease = .009f;      // 어디서나 몸에서 뜨는 여유
-    private const float Narrowing = .996f; // 한 칸 내려갈 때마다 줄어드는 비율
+    private const float Ease = .008f;      // 어디서나 몸에서 뜨는 여유
+    private const float Narrowing = .984f; // 한 칸 내려갈 때마다 줄어드는 비율
 
     public static Mesh Drape(SkinnedMeshRenderer shirt)
     {
@@ -74,7 +74,7 @@ public static class ShirtDrape
                 if (!InSleeve(i, out float along, out Vector3 outward))
                     continue;
                 float radius = outward.magnitude, share = (1f - torso[i]) * Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(.05f, .40f, along));
-                float loose = Mathf.Max(radius, Mathf.Lerp(radius, tube, .75f)) + .004f + .012f * Mathf.InverseLerp(.2f, .75f, along);
+                float loose = Mathf.Max(radius, Mathf.Lerp(radius, tube, .75f)) + .002f + .009f * Mathf.InverseLerp(.2f, .75f, along);
                 points[i] += outward * (Mathf.Lerp(radius, loose, share) / Mathf.Max(radius, .001f) - 1f);
             }
 
@@ -111,8 +111,8 @@ public static class ShirtDrape
             for (int column = 0; column < Columns; column++)
             {
                 float widest = 0f;
-                for (int step = -13; step <= 13; step++)
-                    for (int other = 1; other <= 13; other++)
+                for (int step = -9; step <= 9; step++)
+                    for (int other = 1; other <= 9; other++)
                     {
                         // 양옆 두 점을 잇는 직선이 이 방향에서 지나는 거리.
                         if (step >= 0) continue;

@@ -26,7 +26,7 @@ def save(name, x, size=None):
 def read(name): return np.asarray(resize(Image.open(OUT + name + '.png'), N), float) / 255
 
 # 앞머리·옆머리·목덜미의 머리 경계 높이. build_textures.py의 HAIR와 같다.
-HAIR = np.array([[0, 1.754], [30, 1.757], [48, 1.744], [58, 1.722], [66, 1.700], [72, 1.672], [82, 1.672], [90, 1.700], [112, 1.690], [130, 1.645], [150, 1.612], [180, 1.604]])
+HAIR = np.array([[0, 1.743], [30, 1.746], [48, 1.735], [58, 1.715], [66, 1.697], [72, 1.672], [82, 1.674], [90, 1.688], [100, 1.684], [110, 1.655], [125, 1.628], [150, 1.608], [180, 1.602]])
 angle = lambda P: np.degrees(np.arctan2(abs(P[..., 0]), P[..., 2] - .005))
 
 def raster(ids, values):
@@ -90,6 +90,8 @@ def strokes(field, where, count, length, width, dark=.75):
 CROWN = np.array([0, 1.79, -.055])
 old, oldT = read('FaceHairMask'), read('TorsoHairMask')
 hairline = lambda P: P[..., 1] - np.interp(angle(P), *HAIR.T)
+# 귓바퀴는 얼굴 텍스처의 위쪽 두 구석에 따로 펼쳐져 있다. 머리 경계보다 높은 귀 끝에 털이 칠해지지 않게 뺀다.
+EAR = (np.arange(N)[:, None] < .22 * N) & (hz < .0155) & (hy < .078) & faceM
 def scalp(P):
     # 경계가 자로 그은 듯하지 않게 조금씩 흔든다.
     return ss(-.0045, .0075, hairline(P) + .0016 * noise(9) + .0012 * noise(3))
@@ -97,10 +99,11 @@ crown, crownT = (np.linalg.norm(p - CROWN, axis=-1) for p in (P, Q))
 soft = lambda m: np.clip(nd.gaussian_filter(m, 5) * 1.5, 0, 1)
 beardF, mustF, goatF = (soft(old[..., k]) for k in (1, 2, 3))
 down, downT = -P[..., 1] + .25 * x, -Q[..., 1]
-top = strokes(crown, scalp(P), 120000, 10, 1.15)
+scalpF = scalp(P) * ~EAR
+top = strokes(crown, scalpF, 120000, 10, 1.15)
 beard = strokes(down, beardF, 34000, 9, 1.1); must = strokes(down, mustF, 5200, 9, 1.15); goat = strokes(down, goatF, 8000, 9, 1.15)
 under = lambda s, area, k: np.clip(s + (1 - s) * area * k, 0, 1)
-save('FaceHairMask', np.stack([under(top, scalp(P), .28), under(beard, beardF, .16) * (1 - lips), under(must, mustF, .2) * (1 - lips), under(goat, goatF, .2) * (1 - lips)], 2))
+save('FaceHairMask', np.stack([under(top, scalpF, .28), under(beard, beardF, .16) * (1 - lips), under(must, mustF, .2) * (1 - lips), under(goat, goatF, .2) * (1 - lips)], 2))
 nape = scalp(Q) * (Q[..., 1] > 1.58); neck = soft(oldT[..., 1])
 save('TorsoHairMask', np.stack([under(strokes(crownT, nape, 16000, 10, 1.15), nape, .28), under(strokes(downT, neck, 6000, 9, 1.1), neck, .16), 0 * neck, 0 * neck], 2), 1024)
 
@@ -133,7 +136,7 @@ def places(P):
 # 수염이 나는 자리: r 전체, g 콧수염, b 턱, a 턱끝에 가까운 정도(긴 수염의 길이)
 chin = np.exp(-(x / .040) ** 2) * ss(.030, -.045, hy) * (hz > -.02)
 save('BeardMap', np.stack([np.maximum(beardF, 0), mustF, goatF, chin], 2)[::4, ::4])
-save('ScalpMap', places(P[::4, ::4])); save('TorsoScalpMap', places(Q[::4, ::4]))
+scalpPlaces = places(P[::4, ::4]); scalpPlaces[..., 0] *= ~EAR[::4, ::4]; save('ScalpMap', scalpPlaces); save('TorsoScalpMap', places(Q[::4, ::4]))
 
 # ---- 색: 붉은 기, 얼룩, 입술 ----
 skin = read('SkinFace')[..., :3]

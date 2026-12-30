@@ -73,6 +73,9 @@ Shader "Futsal/Hair"
                 float streak = lerp(.5, frac(sin(floor(around) * 12.9898) * 43758.5453), fine);
                 float bend = lerp(.5, frac(sin(floor(around) * 78.233) * 43758.5453 + local.y * 24), fine);
                 texel = lerp(texel, half4(lerp(.45, .95, streak), .62, .5, frac(input.uv.y) - .42 * lerp(streak, bend, .5) + .12), shell);
+                // 카드의 뿌리는 반듯하게 잘려 있으므로 올마다 시작하는 자리를 달리해 이마선이 톱니처럼 보이지 않게 한다.
+                float hair = frac(sin(floor(input.uv.x * 160) * 12.9898) * 43758.5453);
+                texel.a *= lerp(smoothstep(0, .05, frac(input.uv.y) - .01 - hair * .14), 1, shell);
                 // 멀어져 가닥이 뭉개져도 알파의 경계가 한 픽셀 넓이로 남게 한다.
                 half alpha = saturate((texel.a - _Cutoff) / max(fwidth(texel.a), .0001) + .5);
                 clip(alpha - .01);

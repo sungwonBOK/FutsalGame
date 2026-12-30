@@ -10,6 +10,7 @@ Shader "Futsal/Skin"
         [Normal] _DetailNormalMap ("Pores", 2D) = "bump" {}
         _PoreTiling ("Pore tiling", Float) = 26
         _PoreDepth ("Pore depth", Range(0,1)) = .35
+        _CoveredBelow ("Hidden by the shirt below this v", Float) = 0
         [HideInInspector] _Cull ("Cull", Float) = 2
         [HideInInspector] _Cutoff ("Cutoff", Float) = .4
     }
@@ -41,7 +42,7 @@ Shader "Futsal/Skin"
             #include "CharacterSpecular.hlsl"
 
             struct CharacterSurface { half3 albedo; half occlusion, smoothness; half3 broad; };
-            float _PoreTiling; half _PoreDepth;
+            float _PoreTiling, _CoveredBelow; half _PoreDepth;
 
             half3 ShadeLight(Light light, InputData data, CharacterSurface s)
             {
@@ -64,6 +65,8 @@ Shader "Futsal/Skin"
 
             half4 frag(Varyings input) : SV_Target
             {
+                // 체형을 줄이거나 몸을 비틀 때 셔츠 밖으로 살이 비치지 않게, 셔츠가 늘 덮는 가슴과 등은 그리지 않는다.
+                clip(frac(input.uv.y) - _CoveredBelow);
                 half4 color = SAMPLE_TEXTURE2D(_BaseMap, sampler_BaseMap, input.uv);
                 half4 relief = SAMPLE_TEXTURE2D(_BumpMap, sampler_BumpMap, input.uv);
                 half3 normalTS = UnpackNormal(relief);

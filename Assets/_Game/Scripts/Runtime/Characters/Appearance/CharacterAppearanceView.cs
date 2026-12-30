@@ -111,6 +111,8 @@ public sealed class CharacterAppearanceView : MonoBehaviour
     private void LateUpdate()
     {
         rig?.HoldFaceStill();
+        if (faceSize == CloseUpFaceSize)
+            rig?.StandUpright();
         if (Current != null && (faceTexture.IsLost || torsoTexture.IsLost))
             ComposeHead();
     }
