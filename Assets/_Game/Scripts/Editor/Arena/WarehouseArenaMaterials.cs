@@ -15,35 +15,35 @@ public sealed class WarehouseArenaMaterials
     {
         Directory.CreateDirectory(Folder);
         Texture2D court = ArenaTexturePainter.Court(Folder + "Court.png");
-        Texture2D plaster = ArenaTexturePainter.Plaster(Folder + "Plaster.png", 0.45f);
-        Texture2D grain = ArenaTexturePainter.GrainNormal(Folder + "GrainNormal.png");
-        Texture2D corrugated = ArenaTexturePainter.CorrugatedNormal(Folder + "CorrugatedNormal.png");
+        ArenaSurface courtDetail = ArenaTexturePainter.CourtDetail(Folder + "CourtDetail");
+        ArenaSurface panel = ArenaTexturePainter.Panel(Folder + "Panel");
+        ArenaSurface concrete = ArenaTexturePainter.Concrete(Folder + "Concrete");
+        ArenaSurface metal = ArenaTexturePainter.PaintedMetal(Folder + "PaintedMetal");
+        ArenaSurface block = ArenaTexturePainter.PaintedBlock(Folder + "PaintedBlock");
         Texture2D sky = ArenaTexturePainter.Sky(Folder + "Sky.png");
         Texture2D led = ArenaTexturePainter.LedMask(Folder + "LedMask.png");
 
+        const float concreteTile = 1f / ArenaTexturePainter.ConcreteMeters, metalTile = 1f / ArenaTexturePainter.MetalMeters;
+        const float panelTile = 1f / ArenaTexturePainter.PanelMeters;
         Court = Lit("Court", Color.white, 1f);
         SmoothnessFromAlbedo(Court, court, Vector2.one);
-        Court.SetTexture("_DetailNormalMap", grain);
-        Court.SetTextureScale("_DetailAlbedoMap", new Vector2(72f, 36f));
-        Court.SetFloat("_DetailNormalMapScale", 0.04f);
-        Court.EnableKeyword("_DETAIL_MULX2");
+        Detail(Court, courtDetail, new Vector2(72f, 36f) / ArenaTexturePainter.CourtDetailMeters, 1f, 0.5f);
 
         Line = Lit("Line", new Color(0.93f, 0.94f, 0.92f), 0.45f);
-        Apron = Textured("Apron", new Color(0.30f, 0.33f, 0.42f), plaster, 0.16f, 1f);
-        StandConcrete = Textured("StandConcrete", new Color(0.42f, 0.45f, 0.53f), plaster, 0.3f, 0.6f);
-        Wall = Textured("Wall", new Color(0.80f, 0.87f, 0.97f), plaster, 0.12f, 0.5f);
-        Bump(Wall, corrugated, Vector2.one, 0.8f);
-        Dado = Textured("Dado", new Color(0.10f, 0.14f, 0.27f), plaster, 0.2f, 0.9f);
-        Roof = Textured("Roof", new Color(0.80f, 0.83f, 0.87f), plaster, 0.12f, 0.5f);
-        Bump(Roof, corrugated, Vector2.one, 0.8f);
-        MuralWest = Mural("MuralWest", true);
-        MuralEast = Mural("MuralEast", false);
-        Shutter = Lit("Shutter", new Color(0.52f, 0.58f, 0.68f), 0.5f);
-        Steel = Lit("Steel", new Color(0.09f, 0.13f, 0.24f), 0.5f);
+        Detail(Line, courtDetail, Vector2.one / ArenaTexturePainter.CourtDetailMeters, 1f, 0.5f);
+        Apron = Textured("Apron", new Color(0.33f, 0.36f, 0.45f), concrete, concreteTile, 0.95f);
+        StandConcrete = Textured("StandConcrete", new Color(0.50f, 0.53f, 0.60f), concrete, concreteTile, 0.6f);
+        Wall = Textured("Wall", new Color(0.82f, 0.88f, 0.97f), panel, panelTile, 0.8f);
+        Dado = Textured("Dado", new Color(0.12f, 0.16f, 0.30f), concrete, concreteTile, 0.9f);
+        Roof = Textured("Roof", new Color(0.82f, 0.86f, 0.90f), panel, panelTile, 0.7f);
+        MuralWest = Mural("MuralWest", true, block);
+        MuralEast = Mural("MuralEast", false, block);
+        Shutter = Textured("Shutter", new Color(0.56f, 0.62f, 0.72f), metal, metalTile, 0.75f);
+        Steel = Textured("Steel", new Color(0.11f, 0.16f, 0.29f), metal, metalTile, 0.85f);
 
         Window = Emissive("Window", Color.white, 1.05f, sky, new Vector2(1f / 29f, 1f / 14f));
         Skylight = Emissive("Skylight", Color.white, 1.35f, sky, new Vector2(1f / 24f, 1f / 14f));
-        LightStrip = Emissive("LightStrip", new Color(1f, 0.96f, 0.88f), 3.2f);
+        LightStrip = Emissive("LightStrip", new Color(1f, 0.96f, 0.88f), 1.9f);
 
         LedSide = Led("LedSide", led, new Color(1.5f, 1.55f, 1.6f), new Color(0.1f, 1.2f, 1.1f), 26f);
         LedWest = Led("LedWest", led, new Color(1.5f, 1.55f, 1.6f), new Color(0.15f, 0.55f, 2.2f), 26f);
@@ -61,11 +61,12 @@ public sealed class WarehouseArenaMaterials
         Shaft.SetFloat("_Length", 1f);
     }
 
-    private static Material Mural(string name, bool blue)
+    private static Material Mural(string name, bool blue, ArenaSurface block)
     {
         Texture2D art = ArenaTexturePainter.Mural(Folder + name + ".png", blue);
-        Material material = Lit(name, Color.white, 0.25f);
+        Material material = Lit(name, Color.white, 0.38f);
         material.SetTexture("_BaseMap", art);
+        Detail(material, block, new Vector2(32f, 7f), 1f, 1f);
         return material;
     }
 
@@ -78,10 +79,12 @@ public sealed class WarehouseArenaMaterials
         return material;
     }
 
-    private static Material Textured(string name, Color color, Texture2D texture, float tilesPerMeter, float smoothness)
+    private static Material Textured(string name, Color color, ArenaSurface surface, float tilesPerMeter, float smoothness)
     {
         Material material = Lit(name, color, smoothness);
-        SmoothnessFromAlbedo(material, texture, Vector2.one * tilesPerMeter);
+        SmoothnessFromAlbedo(material, surface.Color, Vector2.one * tilesPerMeter);
+        material.SetTexture("_BumpMap", surface.Normal);
+        material.EnableKeyword("_NORMALMAP");
         return material;
     }
 
@@ -93,12 +96,14 @@ public sealed class WarehouseArenaMaterials
         material.EnableKeyword("_SMOOTHNESS_TEXTURE_ALBEDO_CHANNEL_A");
     }
 
-    /// <summary>Lit은 바탕과 요철이 같은 타일링을 쓰므로, 요철은 1m 간격의 detail 자리에 넣는다.</summary>
-    private static void Bump(Material material, Texture2D normal, Vector2 tilesPerMeter, float strength)
+    /// <summary>큰 그림 위에 가까이에서 보이는 고운 질감을 겹친다.</summary>
+    private static void Detail(Material material, ArenaSurface surface, Vector2 tiling, float colorStrength, float bumpStrength)
     {
-        material.SetTexture("_DetailNormalMap", normal);
-        material.SetTextureScale("_DetailAlbedoMap", tilesPerMeter);
-        material.SetFloat("_DetailNormalMapScale", strength);
+        material.SetTexture("_DetailAlbedoMap", surface.Color);
+        material.SetTexture("_DetailNormalMap", surface.Normal);
+        material.SetTextureScale("_DetailAlbedoMap", tiling);
+        material.SetFloat("_DetailAlbedoMapScale", colorStrength);
+        material.SetFloat("_DetailNormalMapScale", bumpStrength);
         material.EnableKeyword("_DETAIL_MULX2");
     }
 
@@ -124,7 +129,7 @@ public sealed class WarehouseArenaMaterials
         material.SetTexture("_Mask", mask);
         material.SetColor("_TextColor", text);
         material.SetColor("_PatternColor", pattern);
-        material.SetFloat("_DotsPerMeter", 32f / WarehouseArenaLayout.BoardHeight);
+        material.SetFloat("_DotsPerMeter", ArenaTexturePainter.LedRows / WarehouseArenaLayout.BoardHeight);
         material.SetFloat("_Speed", speed);
         return material;
     }
@@ -154,7 +159,12 @@ public sealed class WarehouseArenaMaterials
             material = new Material(Shader.Find(shader)) { name = name };
             AssetDatabase.CreateAsset(material, path);
         }
-        material.shader = Shader.Find(shader);
+        else
+        {
+            var fresh = new Material(Shader.Find(shader)) { name = name };
+            EditorUtility.CopySerialized(fresh, material);
+            Object.DestroyImmediate(fresh);
+        }
         EditorUtility.SetDirty(material);
         return material;
     }

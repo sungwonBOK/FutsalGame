@@ -11,8 +11,11 @@ public static class WarehouseArenaLayout
     /// <summary>벽 충돌체의 안쪽 면은 X=±35.5, Z=±17.5다. 보이는 펜스는 그 안쪽 면에 맞춘다.</summary>
     public const float FenceX = 35.5f;
     public const float FenceZ = 17.5f;
-    public const float BoardHeight = 0.95f;
-    public const float GlassTop = 3f;
+
+    /// <summary>광고판 높이. 벽 충돌체 높이(2m)와 같다. 유리 펜스와 관중석은 이 위에서 시작한다.</summary>
+    public const float BoardHeight = 2f;
+    public const float GlassTop = 4f;
+    public const float FirstSeatRow = 1.5f;
 
     public const float HallX = 43.45f;
     public const float HallZ = 25.25f;

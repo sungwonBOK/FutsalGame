@@ -29,7 +29,7 @@ Material:
         m_Offset: {x: 0, y: 0}
     m_Ints: []
     m_Floats:
-    - _DotsPerMeter: 33.68421
+    - _DotsPerMeter: 32
     - _Speed: 26
     m_Colors:
     - _BackColor: {r: 0.01, g: 0.015, b: 0.04, a: 1}

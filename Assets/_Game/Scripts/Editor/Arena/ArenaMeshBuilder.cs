@@ -66,9 +66,11 @@ public sealed class ArenaMeshBuilder
         }
     }
 
-    public Mesh Build(string name, bool lightmapped)
+    /// <summary>모아 둔 형태로 mesh의 내용을 바꾼다.</summary>
+    public void Fill(Mesh mesh, bool lightmapped)
     {
-        var mesh = new Mesh { name = name, indexFormat = IndexFormat.UInt32 };
+        mesh.Clear();
+        mesh.indexFormat = IndexFormat.UInt32;
         mesh.SetVertices(vertices);
         mesh.SetNormals(normals);
         mesh.SetUVs(0, uvs);
@@ -79,7 +81,33 @@ public sealed class ArenaMeshBuilder
         mesh.RecalculateBounds();
         if (lightmapped)
             Unwrapping.GenerateSecondaryUVSet(mesh);
-        return mesh;
+    }
+
+    /// <summary>UV가 없는 메시를 더한다. 면이 향한 축에 맞춰 미터 단위 UV를 입힌다.</summary>
+    public void Append(Material material, Mesh mesh, Matrix4x4 toWorld)
+    {
+        int first = vertices.Count;
+        Vector3[] sourceNormals = mesh.normals;
+        Vector3[] sourceVertices = mesh.vertices;
+        for (int i = 0; i < sourceVertices.Length; i++)
+        {
+            Vector3 p = toWorld.MultiplyPoint3x4(sourceVertices[i]);
+            Vector3 n = toWorld.inverse.transpose.MultiplyVector(sourceNormals[i]).normalized;
+            float x = Mathf.Abs(n.x), y = Mathf.Abs(n.y), z = Mathf.Abs(n.z);
+            vertices.Add(p);
+            normals.Add(n);
+            uvs.Add(x > y && x > z ? new Vector2(p.z, p.y) : y > z ? new Vector2(p.x, p.z) : new Vector2(p.x, p.y));
+        }
+
+        int[] source = mesh.triangles;
+        bool mirrored = toWorld.determinant < 0f;
+        List<int> target = TrianglesOf(material);
+        for (int i = 0; i < source.Length; i += 3)
+        {
+            target.Add(first + source[i]);
+            target.Add(first + source[mirrored ? i + 2 : i + 1]);
+            target.Add(first + source[mirrored ? i + 1 : i + 2]);
+        }
     }
 
     private void Vertices(Material material, Vector3 a, Vector3 b, Vector3 c, Vector3 d)

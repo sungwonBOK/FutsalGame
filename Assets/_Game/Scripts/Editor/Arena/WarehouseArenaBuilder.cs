@@ -19,8 +19,7 @@ public static class WarehouseArenaBuilder
     private const string OldLightsName = "Warehouse Court Lighting";
     private const string Folder = WarehouseArenaMaterials.Folder;
 
-    /// <summary>원본 FBX에서 계속 쓰는 부분. 나머지는 새 메시가 대신한다.</summary>
-    private static readonly string[] KeptParts = { "Warehouse Shell - Steel" };
+    private const string SteelworkPart = "Warehouse Shell - Steel";
 
     [MenuItem("Tools/Futsal/Arena/Rebuild Warehouse")]
     public static void Rebuild()
@@ -30,12 +29,11 @@ public static class WarehouseArenaBuilder
             Object.DestroyImmediate(old);
 
         var materials = new WarehouseArenaMaterials();
-        RestyleImportedModel(scene, materials);
-
         Transform root = new GameObject(RootName).transform;
         Add(root, "Court", WarehouseArenaGeometry.Court(materials), 1f);
         Add(root, "Markings", WarehouseArenaGeometry.Markings(materials), 0.5f, castShadows: false);
         Add(root, "Shell", WarehouseArenaGeometry.Shell(materials), 0.6f, castShadows: false);
+        Add(root, "Steelwork", TakeSteelwork(scene, materials), 0.2f, castShadows: false);
         Add(root, "Frames", WarehouseArenaGeometry.Frames(materials), 0.3f, castShadows: false);
         Add(root, "Lights", WarehouseArenaGeometry.Lights(materials), 0.3f, castShadows: false);
         Add(root, "Fence", WarehouseArenaGeometry.Fence(materials), 0.5f);
@@ -63,32 +61,54 @@ public static class WarehouseArenaBuilder
         AssetDatabase.SaveAssets();
     }
 
-    private static void RestyleImportedModel(Scene scene, WarehouseArenaMaterials materials)
+    /// <summary>메뉴 배경 그림을 지금 경기장 모습으로 다시 찍는다. 씬은 저장하지 않는다.</summary>
+    [MenuItem("Tools/Futsal/Arena/Capture Menu Backdrop")]
+    public static void CaptureMenuBackdrop()
     {
-        var importer = (ModelImporter)AssetImporter.GetAtPath("Assets/_Game/Environment/WarehouseArena/WarehouseArena.fbx");
-        if (!importer.generateSecondaryUV)
-        {
-            importer.generateSecondaryUV = true;
-            importer.SaveAndReimport();
-        }
+        const string path = "Assets/_Game/Resources/Pregame/WarehouseBackdrop.jpg";
+        const int width = 1920, height = 1080;
+        Scene scene = EditorSceneManager.OpenScene(ScenePath);
+        foreach (GameObject o in scene.GetRootGameObjects().Where(o => o.name == "Player" || o.name == "Opponent"))
+            o.SetActive(false);
+        scene.GetRootGameObjects().First(o => o.name == "Ball").transform.position = new Vector3(-3.4f, 0.25f, -10.4f);
 
+        Camera view = scene.GetRootGameObjects().First(o => o.name == "Main Camera").GetComponent<Camera>();
+        view.transform.position = new Vector3(-6.5f, 1.25f, -13.2f);
+        view.transform.LookAt(new Vector3(14f, 2.9f, 6f));
+        view.fieldOfView = 62f;
+        var target = new RenderTexture(width, height, 32, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);
+        view.targetTexture = target;
+        view.Render();
+        RenderTexture.active = target;
+        var picture = new Texture2D(width, height, TextureFormat.RGB24, false);
+        picture.ReadPixels(new Rect(0f, 0f, width, height), 0, 0);
+        System.IO.File.WriteAllBytes(path, picture.EncodeToJPG(90));
+        RenderTexture.active = null;
+        view.targetTexture = null;
+        Object.DestroyImmediate(picture);
+        Object.DestroyImmediate(target);
+        AssetDatabase.ImportAsset(path);
+        EditorSceneManager.OpenScene(ScenePath);
+    }
+
+    /// <summary>원본 모델은 끄고, 계속 쓰는 철골과 셔터만 질감을 입힐 수 있는 메시로 옮겨 온다.</summary>
+    private static ArenaMeshBuilder TakeSteelwork(Scene scene, WarehouseArenaMaterials materials)
+    {
+        var builder = new ArenaMeshBuilder();
         Transform model = scene.GetRootGameObjects().First(o => o.name == "Arena Geometry").transform.Find("Warehouse Arena");
         foreach (MeshRenderer renderer in model.GetComponentsInChildren<MeshRenderer>(true))
         {
-            bool kept = KeptParts.Any(renderer.name.StartsWith);
-            renderer.enabled = kept;
-            if (!kept)
-            {
-                PrefabUtility.RecordPrefabInstancePropertyModifications(renderer);
-                continue;
-            }
-            renderer.sharedMaterials = renderer.sharedMaterials
-                .Select(_ => renderer.name.Contains("galvanized") ? materials.Shutter : materials.Steel).ToArray();
-            renderer.shadowCastingMode = ShadowCastingMode.Off;
-            MakeStatic(renderer, 0.2f);
+            renderer.enabled = false;
+            PrefabUtility.RevertObjectOverride(renderer, InteractionMode.AutomatedAction);
+            renderer.enabled = false;
             PrefabUtility.RecordPrefabInstancePropertyModifications(renderer);
+            GameObjectUtility.SetStaticEditorFlags(renderer.gameObject, 0);
             PrefabUtility.RecordPrefabInstancePropertyModifications(renderer.gameObject);
+            if (renderer.name.StartsWith(SteelworkPart))
+                builder.Append(renderer.name.Contains("galvanized") ? materials.Shutter : materials.Steel,
+                    renderer.GetComponent<MeshFilter>().sharedMesh, renderer.transform.localToWorldMatrix);
         }
+        return builder;
     }
 
     private static MeshRenderer Add(Transform root, string name, ArenaMeshBuilder builder, float lightmapScale, bool castShadows = true)
@@ -112,18 +132,14 @@ public static class WarehouseArenaBuilder
         var part = new GameObject(name, typeof(MeshFilter), typeof(MeshRenderer));
         part.transform.SetParent(root, false);
         string path = Folder + name.Replace(" ", "") + ".asset";
-        Mesh mesh = builder.Build(name, lightmapped);
         var saved = AssetDatabase.LoadAssetAtPath<Mesh>(path);
         if (saved == null)
         {
-            AssetDatabase.CreateAsset(mesh, path);
-            saved = mesh;
+            saved = new Mesh();
+            AssetDatabase.CreateAsset(saved, path);
         }
-        else
-        {
-            EditorUtility.CopySerialized(mesh, saved);
-            Object.DestroyImmediate(mesh);
-        }
+        builder.Fill(saved, lightmapped);
+        EditorUtility.SetDirty(saved);
         part.GetComponent<MeshFilter>().sharedMesh = saved;
         var renderer = part.GetComponent<MeshRenderer>();
         renderer.sharedMaterials = builder.Materials;
@@ -156,7 +172,7 @@ public static class WarehouseArenaBuilder
             light.type = LightType.Rectangle;
             light.areaSize = new Vector2(0.5f, 32f);
             light.color = new Color(1f, 0.96f, 0.89f);
-            light.intensity = 0.7f;
+            light.intensity = 1.1f;
             light.range = 40f;
             light.lightmapBakeType = LightmapBakeType.Baked;
         }

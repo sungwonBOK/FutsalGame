@@ -107,15 +107,21 @@ public static class WarehouseArenaGeometry
     {
         var b = new ArenaMeshBuilder();
         const float x = Layout.FenceX, z = Layout.FenceZ, top = Layout.BoardHeight, depth = 0.32f;
+        // 광고 문구가 모서리에서 끊기지 않게, 네 판의 가로 좌표를 시계 방향으로 이어 한 바퀴에 정수 번 반복한다.
+        const float around = 4f * (x + z);
+        float dots = around * ArenaTexturePainter.LedRows / top;
+        float fit = Mathf.Round(dots / ArenaTexturePainter.LedColumns) * ArenaTexturePainter.LedColumns / dots;
+        Rect Strip(float start, float length) => new Rect(start * fit, 0f, length * fit, top);
         foreach (float side in new[] { -1f, 1f })
         {
+            float start = side > 0f ? 0f : around * 0.5f;
             Vector3 inZ = Vector3.back * side, inX = Vector3.left * side;
-            b.Quad(m.LedSide, new Vector3(side * -x, 0f, side * z), Vector3.right * side * 2f * x, Vector3.up * top, inZ);
+            b.Quad(m.LedSide, new Vector3(side * -x, 0f, side * z), Vector3.right * side * 2f * x, Vector3.up * top, inZ, Strip(start, 2f * x));
             b.Quad(m.BoardShell, new Vector3(-x, top, side * z), Vector3.right * 2f * x, Vector3.forward * side * depth, Vector3.up);
             b.Quad(m.BoardShell, new Vector3(-x, Layout.ApronY, side * (z + depth)), Vector3.right * 2f * x, Vector3.up * (top - Layout.ApronY), -inZ);
 
             Material led = side < 0f ? m.LedWest : m.LedEast;
-            b.Quad(led, new Vector3(side * x, 0f, side * z), Vector3.back * side * 2f * z, Vector3.up * top, inX);
+            b.Quad(led, new Vector3(side * x, 0f, side * z), Vector3.back * side * 2f * z, Vector3.up * top, inX, Strip(start + 2f * x, 2f * z));
             b.Quad(m.BoardShell, new Vector3(side * x, top, -z - depth), Vector3.forward * 2f * (z + depth), Vector3.right * side * depth, Vector3.up);
             b.Quad(m.BoardShell, new Vector3(side * (x + depth), Layout.ApronY, -z - depth), Vector3.forward * 2f * (z + depth), Vector3.up * (top - Layout.ApronY), -inX);
 
@@ -151,7 +157,7 @@ public static class WarehouseArenaGeometry
             float from = blocks[block, 0], to = blocks[block, 1];
             for (int row = 0; row < 4; row++)
             {
-                float front = 19.6f + row * 1.1f, height = 0.1f + row * 0.45f;
+                float front = 19.6f + row * 1.1f, height = Layout.FirstSeatRow + row * 0.45f;
                 Box(b, m.StandConcrete, side, from, to, Layout.ApronY, height, front, 24.2f);
                 for (float x = from + 0.45f; x < to - 0.3f; x += 0.62f)
                     Seat(b, SeatMaterial(m, x, row), side, x, height, front + 0.45f);

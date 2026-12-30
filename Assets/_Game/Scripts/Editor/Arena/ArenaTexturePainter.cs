@@ -4,7 +4,7 @@ using UnityEditor;
 using UnityEngine;
 
 /// <summary>창고 경기장의 바닥 그림, 벽화, 요철, 전광판 글자를 코드로 그려 PNG로 저장한다. 외부 이미지는 쓰지 않는다.</summary>
-public static class ArenaTexturePainter
+public static partial class ArenaTexturePainter
 {
     private static readonly Color Field = new Color(0.045f, 0.36f, 0.33f);
     private static readonly Color FieldLight = new Color(0.06f, 0.43f, 0.38f);
@@ -41,7 +41,7 @@ public static class ArenaTexturePainter
             color *= 0.94f + 0.12f * wear;
             color.a = Mathf.Clamp01(0.90f - 0.16f * wear - 0.18f * Mathf.Max(0f, scuff - 0.55f) * 2f);
             return color;
-        }, true);
+        }, true, pixels => ArenaScuffs.Draw(pixels, 4096, 2048));
     }
 
     /// <summary>골대 뒤 벽 전체를 덮는 벽화. 골대 위에서 팀 색 빛살과 고리가 퍼진다.</summary>
@@ -92,45 +92,26 @@ public static class ArenaTexturePainter
         }, false);
     }
 
-    /// <summary>타일링되는 회색 얼룩. 알파는 광택이다.</summary>
-    public static Texture2D Plaster(string path, float smoothness)
-    {
-        return Paint(path, 1024, 1024, false, (u, v) =>
-        {
-            float cloud = TileFbm(u, v, 4), grain = TileFbm(u, v, 48);
-            float value = 0.86f + 0.10f * (cloud - 0.5f) + 0.06f * (grain - 0.5f);
-            return new Color(value, value, value, Mathf.Clamp01(smoothness + 0.35f * (cloud - 0.5f)));
-        }, true);
-    }
-
-    /// <summary>한 칸에 골 4개가 반복되는 골판 요철.</summary>
-    public static Texture2D CorrugatedNormal(string path)
-    {
-        return Normal(path, 256, 256, 1.6f, (u, v) =>
-            Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(Mathf.Abs(Mathf.Repeat(u * 4f, 1f) - 0.5f) * 5f - 0.75f)) * 6f);
-    }
-
-    public static Texture2D GrainNormal(string path)
-    {
-        return Normal(path, 512, 512, 1f, (u, v) => TileFbm(u, v, 64) * 2.2f + TileFbm(u, v, 12) * 1.5f);
-    }
+    /// <summary>광고판 높이를 채우는 점의 수.</summary>
+    public const int LedRows = 64;
+    public const int LedColumns = 678;
 
     /// <summary>전광판 점 하나가 픽셀 하나다. 빨강은 글자, 초록은 배경 무늬.</summary>
     public static Texture2D LedMask(string path)
     {
-        const int width = 512, height = 32;
+        const int width = LedColumns, height = LedRows;
         var pixels = new Color32[width * height];
         for (int y = 0; y < height; y++)
             for (int x = 0; x < width; x++)
             {
                 // 글자 뒤 화살표는 앞으로 갈수록 밝고 굵어진다.
-                float along = (x - 268f) / 200f;
-                bool arrow = along >= 0f && along < 1f && Mathf.Repeat(x + Mathf.Abs(y - 15.5f), 25f) < 5f + 11f * along;
-                bool edge = y < 2 || y >= height - 2;
+                float along = (x - 400f) / 240f;
+                bool arrow = along >= 0f && along < 1f && Mathf.Repeat(x + Mathf.Abs(y - 31.5f) - 32f, 48f) < 10f + 20f * along;
+                bool edge = y < 3 || y >= height - 3;
                 float glow = arrow ? 0.25f + 0.75f * along : edge ? 0.6f : 0f;
                 pixels[y * width + x] = new Color(0f, glow, 0f, 1f);
             }
-        ArenaLedFont.Write("FUTSAL BRAWL", 24, 6, 3, (x, y) =>
+        ArenaLedFont.Write("FUTSAL BRAWL", 24, 15, 5, (x, y) =>
         {
             if (x < width && y < height)
                 pixels[y * width + x] = new Color32(255, 0, 0, 255);
@@ -150,25 +131,8 @@ public static class ArenaTexturePainter
         return Step(0.32f - Mathf.Abs(hexagon - 3.1f), edge) + Step(1.3f - hexagon, edge);
     }
 
-    private static Texture2D Normal(string path, int width, int height, float strength, Func<float, float, float> heightAt)
-    {
-        var heights = new float[width * height];
-        for (int y = 0; y < height; y++)
-            for (int x = 0; x < width; x++)
-                heights[y * width + x] = heightAt((x + 0.5f) / width, (y + 0.5f) / height);
-        var pixels = new Color32[width * height];
-        for (int y = 0; y < height; y++)
-            for (int x = 0; x < width; x++)
-            {
-                float dx = heights[y * width + (x + 1) % width] - heights[y * width + (x + width - 1) % width];
-                float dy = heights[(y + 1) % height * width + x] - heights[(y + height - 1) % height * width + x];
-                Vector3 n = new Vector3(-dx * strength, -dy * strength, 1f).normalized;
-                pixels[y * width + x] = new Color(n.x * 0.5f + 0.5f, n.y * 0.5f + 0.5f, n.z * 0.5f + 0.5f, 1f);
-            }
-        return Save(path, width, height, pixels, importer => importer.textureType = TextureImporterType.NormalMap);
-    }
-
-    private static Texture2D Paint(string path, int width, int height, bool linear, Func<float, float, Color> colorAt, bool alpha)
+    private static Texture2D Paint(string path, int width, int height, bool linear, Func<float, float, Color> colorAt, bool alpha,
+        Action<Color32[]> finish = null)
     {
         var pixels = new Color32[width * height];
         System.Threading.Tasks.Parallel.For(0, height, y =>
@@ -176,6 +140,7 @@ public static class ArenaTexturePainter
             for (int x = 0; x < width; x++)
                 pixels[y * width + x] = colorAt((x + 0.5f) / width, (y + 0.5f) / height);
         });
+        finish?.Invoke(pixels);
         return Save(path, width, height, pixels, importer =>
         {
             importer.sRGBTexture = !linear;
@@ -209,33 +174,38 @@ public static class ArenaTexturePainter
     {
         float total = 0f, weight = 0.5f;
         for (int i = 0; i < 4; i++, x *= 2.03f, y *= 2.03f, weight *= 0.5f)
-            total += weight * Noise(x, y, 1 << 20);
+            total += weight * Noise(x, y, 1 << 20, 1 << 20);
         return total / 0.9375f;
     }
 
     private static float TileFbm(float u, float v, int cells)
     {
+        return TileFbm(u, v, cells, cells);
+    }
+
+    private static float TileFbm(float u, float v, int cellsX, int cellsY)
+    {
         float total = 0f, weight = 0.5f;
-        for (int i = 0; i < 4; i++, cells *= 2, weight *= 0.5f)
-            total += weight * Noise(u * cells, v * cells, cells);
+        for (int i = 0; i < 4; i++, cellsX *= 2, cellsY *= 2, weight *= 0.5f)
+            total += weight * Noise(u * cellsX, v * cellsY, cellsX, cellsY);
         return total / 0.9375f;
     }
 
-    private static float Noise(float x, float y, int period)
+    private static float Noise(float x, float y, int periodX, int periodY)
     {
         int ix = Mathf.FloorToInt(x), iy = Mathf.FloorToInt(y);
         float fx = x - ix, fy = y - iy;
         fx = fx * fx * (3f - 2f * fx);
         fy = fy * fy * (3f - 2f * fy);
         return Mathf.Lerp(
-            Mathf.Lerp(Hash(ix, iy, period), Hash(ix + 1, iy, period), fx),
-            Mathf.Lerp(Hash(ix, iy + 1, period), Hash(ix + 1, iy + 1, period), fx), fy);
+            Mathf.Lerp(Hash(ix, iy, periodX, periodY), Hash(ix + 1, iy, periodX, periodY), fx),
+            Mathf.Lerp(Hash(ix, iy + 1, periodX, periodY), Hash(ix + 1, iy + 1, periodX, periodY), fx), fy);
     }
 
-    private static float Hash(int x, int y, int period)
+    private static float Hash(int x, int y, int periodX, int periodY)
     {
-        x = (x % period + period) % period;
-        y = (y % period + period) % period;
+        x = (x % periodX + periodX) % periodX;
+        y = (y % periodY + periodY) % periodY;
         unchecked
         {
             uint h = (uint)x * 374761393u + (uint)y * 668265263u;
