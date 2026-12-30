@@ -183,6 +183,24 @@ public class CombatBallConfigTests
         }
     }
 
+    [TestCase(CombatActionKind.Punch)]
+    [TestCase(CombatActionKind.CrossPunch)]
+    public void PunchMotion_IsPlayedSoTheFistLandsAtTheConfiguredContactTime(CombatActionKind kind)
+    {
+        CombatConfig config = ScriptableObject.CreateInstance<CombatConfig>();
+
+        try
+        {
+            float speed = config.GetMotionSpeed(kind);
+            Assert.That(speed * config.GetContactTime(kind), Is.EqualTo(CombatConfig.NaturalPunchContactTime).Within(0.001f));
+            Assert.That(config.GetMotionSpeed(CombatActionKind.SlideTackle), Is.EqualTo(1f));
+        }
+        finally
+        {
+            Object.DestroyImmediate(config);
+        }
+    }
+
     [Test]
     public void CombatConfig_DefaultCrossPunchKeepsItsStrongerBallReleaseProfile()
     {

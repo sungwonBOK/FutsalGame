@@ -265,14 +265,15 @@ public class NetworkPlayerAgent : NetworkBehaviour, IKickoffResetRelay
             ballHandler?.ExecuteRequestedAction(kind, direction, possessionRevision);
     }
 
-    public void ReportConfirmedHit(ulong attackerClientId, CombatActionKind kind, Vector3 attackerOrigin, uint possessionRevision)
+    /// <param name="stuns">방어자가 실제로 기절했는지. 기절 보호 중이면 false라서 호스트 복제본도 기절시키지 않는다.</param>
+    public void ReportConfirmedHit(ulong attackerClientId, CombatActionKind kind, Vector3 attackerOrigin, uint possessionRevision, bool stuns)
     {
         if (IsSpawned && IsLocalHumanPlayer)
-            ReportConfirmedHitRpc(attackerClientId, kind, attackerOrigin, possessionRevision);
+            ReportConfirmedHitRpc(attackerClientId, kind, attackerOrigin, possessionRevision, stuns);
     }
 
     [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Owner)]
-    private void ReportConfirmedHitRpc(ulong attackerClientId, CombatActionKind kind, Vector3 attackerOrigin, uint possessionRevision)
+    private void ReportConfirmedHitRpc(ulong attackerClientId, CombatActionKind kind, Vector3 attackerOrigin, uint possessionRevision, bool stuns)
     {
         if (!IsServer || !IsSpawned || !GameManager.PlayActive || IsAIControlled || attackerClientId == OwnerClientId || !IsFinite(attackerOrigin)
             || !NetworkManager.ConnectedClients.TryGetValue(attackerClientId, out NetworkClient attacker)
@@ -283,7 +284,7 @@ public class NetworkPlayerAgent : NetworkBehaviour, IKickoffResetRelay
             return;
         }
 
-        if (!IsOwner)
+        if (!IsOwner && stuns)
             CombatReceiver?.MirrorConfirmedHitStun(kind);
         if (possessionRevision != 0)
             CombatReceiver?.ApplyConfirmedBallHit(kind, attackerOrigin, possessionRevision);

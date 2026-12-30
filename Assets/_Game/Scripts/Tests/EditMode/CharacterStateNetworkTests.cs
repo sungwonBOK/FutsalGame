@@ -53,6 +53,37 @@ public class CharacterStateNetworkTests
     }
 
     [Test]
+    public void WithStunProtection_AStunIsNeitherExtendedNorRestartedRightAfterItEnds_ButKnockbackStillApplies()
+    {
+        CharacterState state = CreateState();
+        FakeNetwork network = new FakeNetwork { RoutesKnockback = true };
+        state.SetNetwork(network);
+        state.StunProtectionTime = 0.7f;
+
+        state.ApplyHit(Vector3.back, 1f);
+        Assert.That(state.IsStunned, Is.True);
+        Assert.That(state.IsStunProtected, Is.True);
+
+        state.MirrorStun(false);
+        state.ApplyHit(Vector3.back, 1f);
+
+        Assert.That(state.IsStunned, Is.False);
+        Assert.That(network.RoutedKnockbacks, Has.Count.EqualTo(2));
+    }
+
+    [Test]
+    public void WithoutStunProtection_AHitRightAfterAStunStunsAgain()
+    {
+        CharacterState state = CreateState();
+        state.ApplyHit(Vector3.back, 1f);
+        state.MirrorStun(false);
+
+        state.ApplyHit(Vector3.back, 1f);
+
+        Assert.That(state.IsStunned, Is.True);
+    }
+
+    [Test]
     public void AnEvadeAppliesInvulnerabilityLocallyAndReportsItToTheNetwork()
     {
         CharacterState state = CreateState();

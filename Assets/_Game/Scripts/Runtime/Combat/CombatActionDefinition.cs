@@ -14,7 +14,7 @@ public struct CombatActionDefinition
     [Min(0f)] public float ballKnockbackForce;
     public string animationTrigger;
     [Min(0.01f)] public float animationSpeed;
-    [Tooltip("모션이 시작되고 주먹이 상대에게 닿기까지의 시간(초). 이때 판정과 피격 효과가 나온다.")]
+    [Tooltip("모션이 시작되고 주먹이 상대에게 닿기까지의 시간(초). 이때 판정과 피격 효과가 나오고, 모션 빠르기도 이 시각에 맞춰진다.")]
     [Min(0f)] public float contactTime;
 
     public CombatActionDefinition(CombatActionId id, float cooldown, float range, float radius, float knockbackForce, float hitStunTime, bool releaseBallOnHit, float ballKnockbackForce, string animationTrigger, float animationSpeed, float contactTime)

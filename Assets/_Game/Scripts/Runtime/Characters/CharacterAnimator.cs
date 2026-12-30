@@ -33,6 +33,8 @@ public class CharacterAnimator : MonoBehaviour
     private Vector3 visualRootRestLocalPosition;
     private float hipsRestLocalY;
     private bool hasGrabPoseReference;
+    private float attackSpeed = 1f;
+    private int attackStartedFrame = -1;
 
     private static readonly int PSpeed = Animator.StringToHash("Speed");
     private static readonly int PShoot = Animator.StringToHash("Shoot");
@@ -73,7 +75,10 @@ public class CharacterAnimator : MonoBehaviour
 
         animator.SetFloat(PSpeed, MeasureSpeed());
         // 공격 모션은 빨라지면 주먹이 닿는 시각(CombatConfig의 contactTime)과 어긋나므로 달리기만 빠르게 한다.
-        animator.speed = locomotion != null && locomotion.IsBurstSprinting && !IsAttackAnimationActive() ? 1.4f : 1f;
+        if (attackStartedFrame == Time.frameCount || IsAttackAnimationActive())
+            animator.speed = attackSpeed;
+        else
+            animator.speed = locomotion != null && locomotion.IsBurstSprinting ? 1.4f : 1f;
 
         // 기절 상태 → IsStunned
         animator.SetBool(PStunned, state != null && state.IsStunned);
@@ -127,18 +132,23 @@ public class CharacterAnimator : MonoBehaviour
     }
 
     public void PlayShoot() { if (animator != null) animator.SetTrigger(PShoot); }
-    public void PlaySlide() => StartAttack(SSlide);
-    public void PlayPunch() => StartAttack(SPunch);
-    public void PlayCrossPunch() => StartAttack(SCrossPunch);
+    public void PlaySlide(float speed = 1f) => StartAttack(SSlide, speed);
+    public void PlayPunch(float speed = 1f) => StartAttack(SPunch, speed);
+    public void PlayCrossPunch(float speed = 1f) => StartAttack(SCrossPunch, speed);
 
     /// <summary>
     /// 공격 모션을 바로 시작한다. 트리거는 진행 중인 전환(달리기 → 정지 등)이 끝날 때까지 기다려서
     /// 정해진 시각에 나오는 피격 효과보다 모션이 늦어진다.
     /// </summary>
-    private void StartAttack(int stateHash)
+    private void StartAttack(int stateHash, float speed)
     {
-        if (animator != null)
-            animator.CrossFadeInFixedTime(stateHash, AttackBlendSeconds, 0, 0f);
+        if (animator == null)
+            return;
+
+        attackSpeed = speed;
+        attackStartedFrame = Time.frameCount;
+        animator.speed = speed;
+        animator.CrossFadeInFixedTime(stateHash, AttackBlendSeconds, 0, 0f);
     }
 
     public void PlayGrabStart() { if (animator != null) animator.SetTrigger(PGrabStart); }
@@ -162,21 +172,21 @@ public class CharacterAnimator : MonoBehaviour
         }
     }
 
-    public void PlayActionPose(CharacterActionPose pose, float clipStartOffset, DefenseBlockDirection blockDirection)
+    public void PlayActionPose(CharacterActionPose pose, float clipStartOffset, DefenseBlockDirection blockDirection, float speed = 1f)
     {
         if (animator == null)
             return;
 
         if (clipStartOffset <= 0f || !TryGetStateHash(pose, blockDirection, out int stateHash))
         {
-            PlayPoseTrigger(pose, blockDirection);
+            PlayPoseTrigger(pose, blockDirection, speed);
             return;
         }
 
         AnimationClip clip = FindClip(pose, blockDirection);
         if (clip == null || clip.length <= 0f)
         {
-            PlayPoseTrigger(pose, blockDirection);
+            PlayPoseTrigger(pose, blockDirection, speed);
             return;
         }
 
@@ -246,13 +256,13 @@ public class CharacterAnimator : MonoBehaviour
         return null;
     }
 
-    private void PlayPoseTrigger(CharacterActionPose pose, DefenseBlockDirection blockDirection)
+    private void PlayPoseTrigger(CharacterActionPose pose, DefenseBlockDirection blockDirection, float speed)
     {
         switch (pose)
         {
-            case CharacterActionPose.Punch: PlayPunch(); break;
-            case CharacterActionPose.CrossPunch: PlayCrossPunch(); break;
-            case CharacterActionPose.Tackle: PlaySlide(); break;
+            case CharacterActionPose.Punch: PlayPunch(speed); break;
+            case CharacterActionPose.CrossPunch: PlayCrossPunch(speed); break;
+            case CharacterActionPose.Tackle: PlaySlide(speed); break;
             case CharacterActionPose.Grab: PlayGrabStart(); break;
             case CharacterActionPose.Block: PlayBlock(blockDirection); break;
         }

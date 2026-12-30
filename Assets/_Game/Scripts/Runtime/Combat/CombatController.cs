@@ -103,6 +103,7 @@ public class CombatController : MonoBehaviour, ICombatLocalEffects, IMatchResett
     private void Awake()
     {
         state = GetComponent<CharacterState>();
+        state.StunProtectionTime = Config.StunProtectionTime;
         motor = GetComponent<CharacterMotor>();
         locomotion = GetComponent<CharacterLocomotion>();
         anim = GetComponent<CharacterAnimator>();
@@ -298,11 +299,11 @@ public class CombatController : MonoBehaviour, ICombatLocalEffects, IMatchResett
         switch (kind)
         {
             case CombatActionKind.Punch:
-                anim.PlayPunch();
+                anim.PlayPunch(Config.GetMotionSpeed(kind));
                 return;
 
             case CombatActionKind.CrossPunch:
-                anim.PlayCrossPunch();
+                anim.PlayCrossPunch(Config.GetMotionSpeed(kind));
                 return;
 
             default:
@@ -496,14 +497,9 @@ public class CombatController : MonoBehaviour, ICombatLocalEffects, IMatchResett
     private static void ReleaseHitBall(PlayerBallHandler handler, Vector3 direction, float force) =>
         handler.ForceRelease(CombatHitRules.GetBallReleaseImpulse(direction, force));
 
-    /// <summary>파워 스턴은 기본 펀치의 사거리와 반경으로 대상을 찾는다.</summary>
     private bool TryFindPowerStunTarget(Vector3 direction, out CharacterState target)
     {
-        target = null;
-        if (!Config.TryGetAction(CombatActionId.BasicPunch, out CombatActionDefinition punch))
-            return false;
-
-        target = Targeting.FindNearest(transform.position + direction * punch.range, punch.radius);
+        target = Targeting.FindNearest(transform.position + direction * Config.PowerStunRange, Config.PowerStunRadius);
         return target != null;
     }
 

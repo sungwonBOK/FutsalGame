@@ -16,6 +16,7 @@ public class CharacterState : MonoBehaviour, IMatchResettable
     private ICharacterStateNetwork network;
     private float stunUntil = -999f;
     private float invulnerableUntil = -999f;
+    private float stunProtectedUntil = -999f;
     private bool managesOwnStun;
     private readonly GrabControlState grabControl = new GrabControlState();
     private GrabController activeGrab;
@@ -23,6 +24,10 @@ public class CharacterState : MonoBehaviour, IMatchResettable
     /// <summary>현재 기절 중인가.</summary>
     public bool IsStunned { get; private set; }
     public bool IsInvulnerable => Time.time < invulnerableUntil;
+    /// <summary>기절이 풀린 뒤 다시 기절하지 않는 시간(초). 0이면 보호하지 않는다.</summary>
+    public float StunProtectionTime { get; set; }
+    /// <summary>지금 맞아도 새로 기절하거나 기절이 길어지지 않는지.</summary>
+    public bool IsStunProtected => StunProtectionTime > 0f && (IsStunned || Time.time < stunProtectedUntil);
     public float LastEvadeTime { get; private set; } = -999f;
     public bool IsHolding => grabControl.IsHolding;
     public bool IsHeld => grabControl.IsHeld;
@@ -62,18 +67,25 @@ public class CharacterState : MonoBehaviour, IMatchResettable
         // 기절이 풀리는 시점도 서버가 정한다. 클라는 복제받은 값을 따른다.
         if (IsStunned && Time.time >= stunUntil && (managesOwnStun || HasStunAuthority))
         {
-            IsStunned = false;
             managesOwnStun = false;
+            EndStun();
         }
+    }
+
+    private void EndStun()
+    {
+        IsStunned = false;
+        stunProtectedUntil = Time.time + StunProtectionTime;
     }
 
     /// <summary>
     /// 피격 처리: 뒤로 밀리는 넉백 임펄스를 주고 stunDuration 동안 기절시킨다.
-    /// 이미 기절 중이면 더 긴 쪽으로 연장한다.
+    /// 이미 기절 중이면 더 긴 쪽으로 연장하고, 기절 보호를 쓰면 넉백만 준다.
     /// </summary>
     public void ApplyHit(Vector3 knockbackImpulse, float stunDuration)
     {
-        ApplyConfirmedStun(stunDuration);
+        if (!IsStunProtected)
+            ApplyConfirmedStun(stunDuration);
 
         // 온라인에서는 이동 권한이 소유자에게 있어 여기서 밀어도 곧 덮어써진다.
         if (!TryRouteKnockback(knockbackImpulse))
@@ -96,6 +108,7 @@ public class CharacterState : MonoBehaviour, IMatchResettable
         }
     }
 
+    /// <summary>권한자가 이미 정한 기절을 적용한다. 보호 여부는 정한 쪽에서 확인했다.</summary>
     public void ApplyConfirmedStun(float duration)
     {
         IsStunned = true;
@@ -109,9 +122,13 @@ public class CharacterState : MonoBehaviour, IMatchResettable
     /// </summary>
     public void ApplySelfResolvedHit(Vector3 knockbackImpulse, float stunDuration)
     {
-        IsStunned = true;
-        managesOwnStun = true;
-        stunUntil = Mathf.Max(stunUntil, Time.time + stunDuration);
+        if (!IsStunProtected)
+        {
+            IsStunned = true;
+            managesOwnStun = true;
+            stunUntil = Mathf.Max(stunUntil, Time.time + stunDuration);
+        }
+
         ApplyKnockbackImpulse(knockbackImpulse);
     }
 
@@ -141,7 +158,10 @@ public class CharacterState : MonoBehaviour, IMatchResettable
     /// <summary>서버가 복제한 기절 상태를 그대로 반영한다.</summary>
     public void MirrorStun(bool stunned)
     {
-        IsStunned = stunned;
+        if (IsStunned && !stunned)
+            EndStun();
+        else
+            IsStunned = stunned;
     }
 
     /// <summary>서버가 임펄스를 지시했을 때 소유자가 실제로 밀리는 지점.</summary>
@@ -200,6 +220,7 @@ public class CharacterState : MonoBehaviour, IMatchResettable
         managesOwnStun = false;
         stunUntil = -999f;
         invulnerableUntil = -999f;
+        stunProtectedUntil = -999f;
         ClearGrabState();
     }
 }

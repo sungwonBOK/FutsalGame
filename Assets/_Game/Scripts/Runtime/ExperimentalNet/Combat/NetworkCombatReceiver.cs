@@ -76,8 +76,12 @@ public sealed class NetworkCombatReceiver
         CombatActionDefinition action;
         switch (actionKind)
         {
-            case CombatActionKind.Punch:
             case CombatActionKind.PowerStun:
+                range = Config.PowerStunRange + 0.08f;
+                radius = Config.PowerStunRadius;
+                return true;
+
+            case CombatActionKind.Punch:
                 if (!Config.TryGetAction(CombatActionId.BasicPunch, out action))
                     break;
                 range = action.range + 0.08f;
@@ -129,7 +133,8 @@ public sealed class NetworkCombatReceiver
 
         uint possessionRevision = profile.ReleasesBall && combat.TryGetComponent(out PlayerBallHandler handler) && handler.HasBall
             ? handler.PossessionRevision : 0;
-        agent?.ReportConfirmedHit(attackerClientId, actionKind, attackerOrigin, possessionRevision);
+        bool stuns = state != null && !state.IsStunProtected;
+        agent?.ReportConfirmedHit(attackerClientId, actionKind, attackerOrigin, possessionRevision, stuns);
         combat.ApplyHitToSelf(attackerOrigin, profile);
         return P2pCombatResolution.Hit;
     }
@@ -196,7 +201,17 @@ public sealed class NetworkCombatReceiver
         if (pose == CharacterActionPose.Tackle)
             combat.PlaySlideDustLocal();
 
-        anim?.PlayActionPose(pose, profile.ClipStartOffset, DefenseBlockDirection.Right);
+        anim?.PlayActionPose(pose, profile.ClipStartOffset, DefenseBlockDirection.Right, GetMotionSpeed(action));
+    }
+
+    private float GetMotionSpeed(P2pPresentationAction action)
+    {
+        switch (action)
+        {
+            case P2pPresentationAction.Punch: return Config.GetMotionSpeed(CombatActionKind.Punch);
+            case P2pPresentationAction.CrossPunch: return Config.GetMotionSpeed(CombatActionKind.CrossPunch);
+            default: return 1f;
+        }
     }
 
     public void CancelPresentation(P2pPresentationCancelStyle cancelStyle)
@@ -246,7 +261,9 @@ public sealed class NetworkCombatReceiver
         float reach;
         if (kind == CombatActionKind.SlideTackle)
             reach = Config.Tackle.distance + Config.Tackle.hitRadius;
-        else if ((kind == CombatActionKind.Punch || kind == CombatActionKind.CrossPunch || kind == CombatActionKind.PowerStun)
+        else if (kind == CombatActionKind.PowerStun)
+            reach = Config.PowerStunRange + Config.PowerStunRadius;
+        else if ((kind == CombatActionKind.Punch || kind == CombatActionKind.CrossPunch)
             && Config.TryGetAction(kind == CombatActionKind.CrossPunch ? CombatActionId.CrossPunch : CombatActionId.BasicPunch, out CombatActionDefinition action))
             reach = action.range + action.radius;
         else

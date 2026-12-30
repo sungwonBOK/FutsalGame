@@ -31,7 +31,7 @@ public class CharacterAnimatorAttackStartTests
             animator.Update(Step);
             Assume.That(animator.IsInTransition(0), Is.True);
 
-            typeof(CharacterAnimator).GetMethod(playMethod, System.Type.EmptyTypes).Invoke(characterAnimator, null);
+            typeof(CharacterAnimator).GetMethod(playMethod).Invoke(characterAnimator, new object[] { 1f });
             animator.Update(Step);
             animator.Update(Step);
 
