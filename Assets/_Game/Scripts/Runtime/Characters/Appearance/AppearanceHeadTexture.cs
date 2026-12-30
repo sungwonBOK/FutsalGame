@@ -79,7 +79,7 @@ public sealed class AppearanceHeadTexture : IDisposable
         material.SetVector(BeardColor, AppearanceOptions.HairColors[appearance.GetChoice(AppearanceChoice.BeardColor)].linear);
 
         BeardRecipe beard = BeardStyles.All[appearance.GetChoice(AppearanceChoice.BeardStyle)];
-        material.SetVector(HairWeights, new Vector4(1f, beard.Full, beard.Moustache, beard.Chin));
+        material.SetVector(HairWeights, new Vector4(1f, beard.Full, beard.Moustache, beard.Chin) * (beard.HasStrands ? 1.9f : 1f));
         HairRecipe hair = HairStyles.All[appearance.GetChoice(AppearanceChoice.HairStyle)];
         material.SetVector(ScalpPaint, new Vector4(hair.SideShadow, hair.TopShadow, hair.FadeFrom * .9f, Mathf.Max(hair.FadeTo, .02f)));
         material.SetVector(ScalpBare, new Vector4(HairBuilder.RecedingOf(hair, appearance.GetSlider(AppearanceSlider.Hairline)), hair.BaldCrown));

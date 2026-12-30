@@ -1,4 +1,4 @@
-"""캐릭터 외형용 텍스처 생성: 피부색을 뺀 중립 피부, 머리·수염·눈썹 마스크, 홍채, 속눈썹, 팀 유니폼.
+"""캐릭터 외형용 텍스처 생성: 피부색을 뺀 중립 피부, 머리·수염·눈썹 마스크, 홍채, 속눈썹.
 
 사용: python build_textures.py <BASE.bin이 있는 폴더> <AfricanFootballPlayer 폴더>
 BASE.bin은 Unity 메뉴 Tools/Futsal/Appearance/Export Mesh For Art Scripts 로 만든다.
@@ -68,10 +68,14 @@ grain = face - np.stack([nd.gaussian_filter(face[..., c], 3) for c in range(3)],
 soft = nd.gaussian_filter(hole.astype(float), 3)[..., None]
 face = face * (1 - soft) + (patch + np.roll(grain, -110, 0)) * soft
 mean = lin(face[250:450, 350:680]).mean((0, 1))
-def neutral(x, m, power=.7):
-    x = fill_out(x, nd.binary_erosion(m, iterations=9))
+def even(x, keep):
+    """사진에서 온 얼룩과 그늘을 고르게 편다. 모공 같은 잔결은 남기고, keep(입술 등)은 건드리지 않는다."""
+    blur = lambda s: np.stack([nd.gaussian_filter(x[..., c], s, mode='nearest') for c in range(3)], 2)
+    return x - (blur(4) - x[~keep].mean(0)) * .82 * (1 - nd.gaussian_filter(keep.astype(float), 6))[..., None]
+def neutral(x, m, power=.7, keep=np.zeros((N, N), bool)):
+    x = even(fill_out(x, nd.binary_erosion(m, iterations=9)), keep)
     return srgb(np.clip(.62 * (lin(x) / mean) ** power, 0, 1))
-save('SkinFace.png', neutral(face, faceM)); save('SkinTorso.png', neutral(img('TORSO.jpg'), torsoM))
+save('SkinFace.png', neutral(face, faceM, keep=nd.binary_dilation(lipM, iterations=4))); save('SkinTorso.png', neutral(img('TORSO.jpg'), torsoM))
 _, am = raster([8, 11]); save('SkinArms.png', neutral(img('ARMS.jpg'), am))
 _, lm = raster([5, 14]); save('SkinLegs.png', neutral(img('LEGS.jpg'), lm))
 
@@ -102,11 +106,6 @@ lash = np.asarray(Image.open(SRC + 'EYELASHES.jpg').convert('L'), float) / 255
 # 원본의 검은 바탕이 완전한 0이 아니라 눈꺼풀에 막처럼 남으므로 잘라낸다.
 save('Eyelashes.png', np.dstack([np.zeros((N, N, 3)), np.clip((lash - .235) / .765, 0, 1)]))
 
-# ---- 유니폼: 파란 부분만 붉게 바꾼 레드팀 버전 ----
-sh = img('SHIRT_15.jpg'); b = sh[..., 2]; r = sh[..., 0]; blue = np.clip((b - r) * 1.7, 0, 1)[..., None]
-red = np.stack([b * 1.12, sh[..., 1] * .9 + .02, r * .9 + .03], 2)
-save('ShirtRed.png', sh * (1 - blue) + red * blue)
-save('ShirtBlue.png', sh * (1 - blue) + np.stack([r + .03, sh[..., 1] + b * .22, b * 1.2], 2) * blue)
 
 # ---- 피부 세부: r 주름, g 주근깨, b 눈가 음영, a 입술 ----
 hy = y - 1.6252  # 머리 뼈 기준 높이

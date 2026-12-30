@@ -79,7 +79,7 @@ internal sealed class AppearanceThumbnails : IDisposable
 
     private RenderTexture Shoot(CharacterAppearance appearance, Shot shot)
     {
-        studio ??= new PhotoStudio(prefab, Origin, new Color32(38, 58, 67, 255));
+        studio ??= PhotoStudio.ForPortraits(prefab, Origin, new Color32(26, 52, 62, 255));
         var picture = new RenderTexture(Width, Height, 24, AppearancePreviewStage.Opaque) { antiAliasing = 4, name = "Appearance Option" };
         (float yaw, float distance, float height) = shot switch
         {

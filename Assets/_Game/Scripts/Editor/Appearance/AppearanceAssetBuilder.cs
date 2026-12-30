@@ -4,6 +4,7 @@ using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.Rendering;
+using UnityEngine.Rendering.Universal;
 using UnityEngine.SceneManagement;
 
 /// <summary>외형 텍스처와 헤어 메시를 에셋·프리팹·씬에 연결한다. 여러 번 실행해도 결과가 같다.</summary>
@@ -26,25 +27,28 @@ public static class AppearanceAssetBuilder
         AssetDatabase.SaveAssets();
     }
 
-    /// <summary>오프라인 연습에서 조종하는 Player의 모델을 꾸밀 수 있는 모델로 바꾼다(열린 씬 대상).</summary>
-    [MenuItem("Tools/Futsal/Appearance/Use Customizable Player In Open Scene")]
-    public static void ReplaceScenePlayer()
+    /// <summary>오프라인 연습에서 조종하는 Player와 상대 Opponent의 모델을 꾸밀 수 있는 모델로 바꾼다(열린 씬 대상).</summary>
+    [MenuItem("Tools/Futsal/Appearance/Use Customizable Players In Open Scene")]
+    public static void ReplaceScenePlayers()
     {
         Scene scene = SceneManager.GetActiveScene();
         foreach (GameObject root in scene.GetRootGameObjects())
         {
-            if (root.name != "Player" || !root.TryGetComponent(out CharacterAnimator bridge))
+            if ((root.name != "Player" && root.name != "Opponent") || !root.TryGetComponent(out CharacterAnimator bridge))
                 continue;
 
             Transform old = root.transform.Find("Model");
             if (old == null || old.GetComponent<CharacterAppearanceView>() != null)
-                return;
+                continue;
 
             var visual = (GameObject)PrefabUtility.InstantiatePrefab(
                 AssetDatabase.LoadAssetAtPath<GameObject>(VisualPath), root.transform);
             visual.name = "Model";
             visual.transform.SetLocalPositionAndRotation(old.localPosition, old.localRotation);
-            visual.AddComponent<SavedAppearanceApplier>();
+            if (root.name == "Player")
+                visual.AddComponent<SavedAppearanceApplier>();
+            else
+                visual.AddComponent<PracticeOpponentAppearance>();
             Object.DestroyImmediate(old.gameObject);
             Set(bridge, "animator", visual.GetComponent<Animator>());
             EditorSceneManager.MarkSceneDirty(scene);
@@ -90,8 +94,9 @@ public static class AppearanceAssetBuilder
             var importer = (TextureImporter)AssetImporter.GetAtPath(path);
             string name = System.IO.Path.GetFileNameWithoutExtension(path);
             bool map = name.EndsWith("Map");
-            importer.textureType = name == "SkinPores" ? TextureImporterType.NormalMap : TextureImporterType.Default;
-            importer.sRGBTexture = !map && !name.Contains("Mask") && name != "FaceRelief" && name != "SkinPores" && !name.StartsWith("Hair");
+            bool folds = name.EndsWith("Folds"), pattern = name.StartsWith("Kit") && !folds;
+            importer.textureType = name == "SkinPores" || folds ? TextureImporterType.NormalMap : TextureImporterType.Default;
+            importer.sRGBTexture = !map && !folds && !pattern && !name.Contains("Mask") && name != "FaceRelief" && name != "SkinPores" && !name.StartsWith("Hair");
             // 알파를 자료로 쓰는 텍스처의 색이 투명한 곳에서 번지지 않게 한다.
             importer.alphaIsTransparency = name == "Eyelashes";
             importer.alphaSource = TextureImporterAlphaSource.FromInput;
@@ -139,8 +144,9 @@ public static class AppearanceAssetBuilder
         assets.torsoScalpMap = Texture("TorsoScalpMap");
         assets.beardMap = Texture("BeardMap");
         assets.iris = Texture("Iris");
-        assets.shirtBlue = Texture("ShirtBlue");
-        assets.shirtRed = Texture("ShirtRed");
+        assets.kitShirt = Texture("KitShirt");
+        assets.kitShorts = Texture("KitShorts");
+        assets.kitSocks = Texture("KitSocks");
         assets.hairStrands = Texture("HairStrands");
         assets.hairCurls = Texture("HairCurls");
         assets.hair = LoadMaterial("Hair", material =>
@@ -149,6 +155,20 @@ public static class AppearanceAssetBuilder
             material.SetTexture("_BaseMap", assets.hairStrands);
             material.EnableKeyword("_ALPHATEST_ON");
             material.renderQueue = -1;
+        });
+        BuildPortraitLook();
+        assets.portraitBackdrop = LoadMaterial("PortraitBackdrop", material => material.shader = Shader.Find("Futsal/Portrait Backdrop"));
+        assets.portraitFloor = LoadMaterial("PortraitFloor", material =>
+        {
+            SetTransparent(material);
+            material.SetTexture("_BaseMap", Texture("PortraitFloor"));
+            material.SetFloat("_Smoothness", 0f);
+            material.SetFloat("_SpecularHighlights", 0f);
+            material.EnableKeyword("_SPECULARHIGHLIGHTS_OFF");
+            material.SetFloat("_BlendModePreserveSpecular", 0f);
+            material.SetColor("_BaseColor", new Color(.55f, .55f, .55f, 1f));
+            material.SetFloat("_EnvironmentReflections", 0f);
+            material.EnableKeyword("_ENVIRONMENTREFLECTIONS_OFF");
         });
         EditorUtility.SetDirty(assets);
         return assets;
@@ -198,6 +218,8 @@ public static class AppearanceAssetBuilder
         Set(view, "skin", FindRenderer(model.transform, "BASE"));
         Set(view, "lashes", FindRenderer(model.transform, "Eyelashes"));
         Set(view, "shirt", FindRenderer(model.transform, "SHIRT"));
+        Set(view, "shorts", FindRenderer(model.transform, "SHORTS"));
+        Set(view, "socks", FindRenderer(model.transform, "SOCKS"));
         Set(view, "shoes", FindRenderer(model.transform, "SHOES"));
 
         // 원본 모델은 투명해야 할 각막이 불투명해 눈동자를 가리고, 속눈썹은 검은 판으로 보인다.
@@ -237,14 +259,10 @@ public static class AppearanceAssetBuilder
             parts[part] = LoadMaterial(part, material => material.shader = Shader.Find("Futsal/Eye"));
         SkinnedMeshRenderer shirt = FindRenderer(model.transform, "SHIRT");
         shirt.sharedMesh = LoadShirt(shirt);
-        SkinnedMeshRenderer shorts = FindRenderer(model.transform, "SHORTS");
-        shorts.sharedMaterials = System.Array.ConvertAll(shorts.sharedMaterials, original => LoadMaterial(original.name, material =>
-        {
-            if (material != original)
-                material.CopyPropertiesFromMaterial(original);
-            material.SetFloat("_Smoothness", .12f); // 가죽처럼 번들거리지 않는 천
-            material.SetFloat("_Metallic", 0f);
-        }));
+        Wear(model, "SHIRT", ClothMaterial("KitShirt", 190f, .30f, .5f));
+        Wear(model, "SHORTS", ClothMaterial("KitShorts", 0f, .34f, .45f));
+        Wear(model, "SOCKS", ClothMaterial("KitSocks", 0f, .16f, .6f));
+        Wear(model, "SHOES", ClothMaterial("Boots", 0f, .5f, .1f));
         foreach (string name in new[] { "BASE", "Eyelashes" })
         {
             SkinnedMeshRenderer renderer = FindRenderer(model.transform, name);
@@ -275,6 +293,22 @@ public static class AppearanceAssetBuilder
         EditorUtility.CopySerialized(draped, saved);
         Object.DestroyImmediate(draped);
         return saved;
+    }
+
+    private static Material ClothMaterial(string name, float knit, float smoothness, float sheen) => LoadMaterial(name, material =>
+    {
+        material.shader = Shader.Find("Futsal/Cloth");
+        material.SetTexture("_BaseMap", Texture(name));
+        material.SetTexture("_BumpMap", Texture(name + "Folds"));
+        material.SetFloat("_Knit", knit);
+        material.SetFloat("_Smoothness", smoothness);
+        material.SetFloat("_Sheen", sheen);
+    });
+
+    private static void Wear(GameObject model, string part, Material material)
+    {
+        SkinnedMeshRenderer renderer = FindRenderer(model.transform, part);
+        renderer.sharedMaterials = System.Array.ConvertAll(renderer.sharedMaterials, _ => material);
     }
 
     private static void SetTransparent(Material material)
@@ -320,5 +354,39 @@ public static class AppearanceAssetBuilder
         var serialized = new SerializedObject(target);
         serialized.FindProperty(field).objectReferenceValue = value;
         serialized.ApplyModifiedPropertiesWithoutUndo();
+    }
+
+    /// <summary>미리보기 촬영장의 색 보정. 경기 화면의 보정이 섞이지 않도록 쓰지 않는 효과도 꺼 둔다.</summary>
+    private static void BuildPortraitLook()
+    {
+        const string path = "Assets/_Game/Resources/" + PortraitSet.LookPath + ".asset";
+        if (AssetDatabase.LoadAssetAtPath<VolumeProfile>(path) != null)
+            return;
+        var profile = ScriptableObject.CreateInstance<VolumeProfile>();
+        AssetDatabase.CreateAsset(profile, path);
+        Effect<Tonemapping>().mode.Override(TonemappingMode.Neutral);
+        var color = Effect<ColorAdjustments>();
+        color.postExposure.Override(.05f);
+        color.contrast.Override(9f);
+        color.saturation.Override(12f);
+        color.colorFilter.Override(Color.white);
+        var bloom = Effect<Bloom>();
+        bloom.threshold.Override(1.05f);
+        bloom.intensity.Override(.22f);
+        bloom.scatter.Override(.6f);
+        Effect<Vignette>().intensity.Override(0f);
+        Effect<DepthOfField>().mode.Override(DepthOfFieldMode.Off);
+        Effect<MotionBlur>().intensity.Override(0f);
+        Effect<ChromaticAberration>().intensity.Override(0f);
+        Effect<FilmGrain>().intensity.Override(0f);
+        AssetDatabase.SaveAssetIfDirty(profile);
+
+        T Effect<T>() where T : VolumeComponent
+        {
+            T effect = profile.Add<T>();
+            effect.name = typeof(T).Name;
+            AssetDatabase.AddObjectToAsset(effect, profile);
+            return effect;
+        }
     }
 }

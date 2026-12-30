@@ -140,7 +140,7 @@ skin = read('SkinFace')[..., :3]
 near = lambda cx, cy, r: np.exp(-(((x - cx) ** 2 + (hy - cy) ** 2) / r ** 2)) * (hz > .02)
 ears = raster([4], a[:, :3])[1]
 red = .55 * near(.042, .018, .022) + .75 * near(.0, .031, .013) + .5 * near(.014, .026, .010) + .35 * near(0, -.045, .018) + .5 * nd.gaussian_filter(ears.astype(float), 4)
-blotch = 1 + .020 * noise(38) + .015 * noise(14) + .012 * noise(5)
+blotch = 1 + .006 * noise(38) + .005 * noise(14) + .008 * noise(5)
 red = np.clip(red * (1 + .25 * noise(20)), 0, 1.2)
 skin = skin * blotch[..., None] * (1 - red[..., None] * np.array([.0, .125, .115]))
 yellow = near(.0, .10, .05)[..., None]; skin = skin * (1 - yellow * np.array([0, .005, .035]))
@@ -148,7 +148,7 @@ hollow = np.exp(-((x - .024) / .013) ** 2 - ((hy - .047) / .007) ** 2) * (hz > .
 skin = skin * (1 - hollow[..., None] * np.array([.06, .085, .06]))
 crack = nd.gaussian_filter(rng.standard_normal((N, N)), (9, 1.3)); crack /= crack.std()
 skin = skin * (1 - lips[..., None] * (np.array([.02, .20, .17]) + .025 * crack[..., None]))
-spots = np.zeros((N, N)); k = rng.integers(0, N, (150, 2)); np.add.at(spots, (k[:, 0], k[:, 1]), rng.uniform(4, 14, 150)); skin = skin * (1 - np.clip(nd.gaussian_filter(spots, 1.6), 0, .16)[..., None] * np.array([.6, .9, 1.]))
+spots = np.zeros((N, N)); k = rng.integers(0, N, (150, 2)); np.add.at(spots, (k[:, 0], k[:, 1]), rng.uniform(3, 9, 150)); skin = skin * (1 - np.clip(nd.gaussian_filter(spots, 1.6), 0, .16)[..., None] * np.array([.6, .9, 1.]))
 save('SkinFace', skin)
 
 # ---- 높이: 모공과 잔결, 입술 주름 / 나이 주름 / 그늘 / 윤기 ----

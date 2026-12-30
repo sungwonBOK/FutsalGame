@@ -6,8 +6,8 @@ using UnityEngine;
 public static class ShirtDrape
 {
     private const int Columns = 72, Rows = 48;
-    private const float Ease = .006f;      // 어디서나 몸에서 뜨는 여유
-    private const float Narrowing = .986f; // 한 칸 내려갈 때마다 줄어드는 비율
+    private const float Ease = .009f;      // 어디서나 몸에서 뜨는 여유
+    private const float Narrowing = .996f; // 한 칸 내려갈 때마다 줄어드는 비율
 
     public static Mesh Drape(SkinnedMeshRenderer shirt)
     {
@@ -47,11 +47,48 @@ public static class ShirtDrape
             float grown = Mathf.Lerp(radius, room, share) / Mathf.Max(radius, .001f);
             points[i] = new Vector3(points[i].x * grown, points[i].y, depth + (points[i].z - depth) * grown);
         }
+        LoosenSleeves(points, torso, mesh, shirt.bones, toChest);
         mesh.vertices = Array.ConvertAll(points, point => fromChest.MultiplyPoint3x4(point));
         SmoothNormals(mesh);
         mesh.RecalculateTangents();
         mesh.RecalculateBounds();
         return mesh;
+    }
+
+    /// <summary>팔 근육에 붙은 소매를 어깨에서 팔꿈치 쪽으로 갈수록 넉넉한 통으로 펴 준다.</summary>
+    private static void LoosenSleeves(Vector3[] points, float[] torso, Mesh mesh, Transform[] bones, Matrix4x4 toChest)
+    {
+        foreach (string side in new[] { "l", "r" })
+        {
+            Vector3 shoulder = Joint(side + "ShldrBend"), axis = (Joint(side + "ForearmBend") - shoulder);
+            float arm = axis.magnitude;
+            axis /= arm;
+            var reach = new List<float>();
+            for (int i = 0; i < points.Length; i++)
+                if (InSleeve(i, out float along, out Vector3 outward) && along > .25f && along < .5f)
+                    reach.Add(outward.magnitude);
+            reach.Sort();
+            float tube = reach[reach.Count * 3 / 4];
+            for (int i = 0; i < points.Length; i++)
+            {
+                if (!InSleeve(i, out float along, out Vector3 outward))
+                    continue;
+                float radius = outward.magnitude, share = (1f - torso[i]) * Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(.05f, .40f, along));
+                float loose = Mathf.Max(radius, Mathf.Lerp(radius, tube, .75f)) + .004f + .012f * Mathf.InverseLerp(.2f, .75f, along);
+                points[i] += outward * (Mathf.Lerp(radius, loose, share) / Mathf.Max(radius, .001f) - 1f);
+            }
+
+            bool InSleeve(int i, out float along, out Vector3 outward)
+            {
+                Vector3 from = points[i] - shoulder;
+                along = Vector3.Dot(from, axis) / arm;
+                outward = from - axis * (along * arm);
+                return torso[i] < .98f && from.x * shoulder.x > -.0001f && along > .02f;
+            }
+        }
+
+        Vector3 Joint(string name) =>
+            toChest.MultiplyPoint3x4(mesh.bindposes[Array.FindIndex(bones, bone => bone.name == name)].inverse.GetColumn(3));
     }
 
     private static float Around(Vector3 point, float depth) => Mathf.Atan2(point.x, point.z - depth);
@@ -74,8 +111,8 @@ public static class ShirtDrape
             for (int column = 0; column < Columns; column++)
             {
                 float widest = 0f;
-                for (int step = -9; step <= 9; step++)
-                    for (int other = 1; other <= 9; other++)
+                for (int step = -13; step <= 13; step++)
+                    for (int other = 1; other <= 13; other++)
                     {
                         // 양옆 두 점을 잇는 직선이 이 방향에서 지나는 거리.
                         if (step >= 0) continue;
@@ -87,7 +124,7 @@ public static class ShirtDrape
                 if (row < Rows - 1)
                     radius[row, column] = Mathf.Max(radius[row, column], radius[row + 1, column] * Narrowing);
             }
-        for (int pass = 0; pass < 3; pass++)
+        for (int pass = 0; pass < 14; pass++)
         {
             var next = (float[,])radius.Clone();
             for (int row = 0; row < Rows; row++)

@@ -12,6 +12,8 @@
     "Unity.Services.Authentication",
     "Unity.Services.Multiplayer",
     "Unity.WebRTC",
+    "Unity.RenderPipelines.Core.Runtime",
+    "Unity.RenderPipelines.Universal.Runtime",
     "GUID:f2d49d9fa7e7eb3418e39723a7d3b92f"
   ],
   "includePlatforms": [],

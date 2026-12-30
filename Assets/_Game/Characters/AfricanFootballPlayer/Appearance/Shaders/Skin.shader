@@ -50,13 +50,15 @@ Shader "Futsal/Skin"
                 half3 facing = half3(dot(lerp(data.normalWS, s.broad, .75), light.direction),
                     dot(lerp(data.normalWS, s.broad, .35), light.direction), dot(data.normalWS, light.direction));
                 half3 diffuse = saturate((facing + wrap) / ((1 + wrap) * (1 + wrap)));
+                // 밝은 면과 그늘진 면이 넓게 나뉘어 보이도록 경계를 조금 좁힌다.
+                diffuse = lerp(diffuse, smoothstep(.04, .74, diffuse), .55);
                 half shadow = light.shadowAttenuation;
-                half3 softShadow = half3(pow(shadow, .55), shadow, shadow);
+                half3 softShadow = half3(sqrt(shadow), shadow, shadow);
                 half lit = saturate(dot(data.normalWS, light.direction));
                 half shine = GgxSpecular(data.normalWS, light.direction, data.viewDirectionWS, s.smoothness, .028) * .6 +
                     GgxSpecular(data.normalWS, light.direction, data.viewDirectionWS, saturate(s.smoothness + .22), .028) * .10;
                 return light.color * light.distanceAttenuation *
-                    (s.albedo * diffuse * softShadow + shine * lit * shadow * s.occlusion);
+                    (lerp(s.albedo * s.albedo * 1.25, s.albedo, saturate(diffuse * 1.6)) * diffuse * softShadow + shine * lit * shadow * s.occlusion);
             }
             #include "CharacterLighting.hlsl"
 
@@ -75,8 +77,6 @@ Shader "Futsal/Skin"
                 s.occlusion = 1;
                 s.broad = normalize(input.normalWS);
                 half3 result = ShadeAllLights(data, s);
-                half rim = pow(1 - saturate(dot(data.normalWS, data.viewDirectionWS)), 4);
-                result += data.bakedGI * rim * .12;
                 return half4(MixFog(result, data.fogCoord), 1);
             }
             ENDHLSL

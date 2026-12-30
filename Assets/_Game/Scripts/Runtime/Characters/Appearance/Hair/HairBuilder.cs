@@ -85,7 +85,7 @@ public sealed class HairBuilder
             if (curl > 0f)
                 Curl(path, length);
             float fine = Mathf.Lerp(.72f, 1f, Mathf.InverseLerp(.52f, .85f, root.Place.x));
-            writer.Card(path, recipe.Width * fine * Random(.85f, 1.2f), root, layer, random);
+            writer.Card(path, recipe.Width * fine * Random(.95f, 1.35f), root, layer, random);
         }
         if (recipe.Gathered)
             AddTail();
@@ -164,7 +164,7 @@ public sealed class HairBuilder
             return path;
         bool tube = recipe.Kind != HairStrandKind.Card;
         int steps = tube ? Mathf.Clamp(Mathf.CeilToInt(length / (recipe.Kind == HairStrandKind.Loc ? .0095f : .0052f)), 3, 46)
-            : curl > 0f ? Mathf.Clamp(Mathf.CeilToInt(length / Mathf.Max(.0065f, recipe.CurlPitch * .26f)), 3, 18)
+            : curl > 0f ? Mathf.Clamp(Mathf.CeilToInt(length / Mathf.Max(.0022f, recipe.CurlPitch * .14f)), 4, 44)
             : Mathf.Clamp(Mathf.CeilToInt(length / .0135f), 2, 13);
         float step = length / steps, top = Topness(root);
         float front = Mathf.InverseLerp(.03f, .085f, root.Position.z) * top;
@@ -227,7 +227,7 @@ public sealed class HairBuilder
         }
         if (nearest == null)
             return;
-        float amount = recipe.Clump * Random(.15f, .62f);
+        float amount = recipe.Clump * Random(.45f, .92f);
         for (int i = 1; i < path.Count; i++)
         {
             float along = i / (path.Count - 1f), at = along * (nearest.Count - 1);
