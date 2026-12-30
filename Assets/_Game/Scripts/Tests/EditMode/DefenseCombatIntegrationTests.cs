@@ -20,6 +20,7 @@ public class DefenseCombatIntegrationTests
             Physics.SyncTransforms();
 
             attacker.Punch(Vector3.forward);
+            attacker.ResolveDueMelee(Time.time + 1f);
 
             Assert.That(defenderObject.GetComponent<CharacterState>().IsStunned, Is.False);
             Assert.That(defense.IsDefending, Is.False);
@@ -47,8 +48,9 @@ public class DefenseCombatIntegrationTests
             Physics.SyncTransforms();
 
             attacker.SlideTackle(Vector3.forward);
-            InvokePrivate(attacker, "FixedUpdate");
-            InvokePrivate(attacker, "FixedUpdate");
+            float contactAt = Time.time + attacker.Config.Tackle.contactTime;
+            attacker.ResolveSlideContacts(contactAt);
+            attacker.ResolveSlideContacts(contactAt + 0.02f);
 
             Assert.That(defenderObject.GetComponent<CharacterState>().IsStunned, Is.False);
             Assert.That(defense.IsDefending, Is.False);

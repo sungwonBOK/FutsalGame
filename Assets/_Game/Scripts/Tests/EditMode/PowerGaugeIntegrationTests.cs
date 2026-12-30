@@ -31,6 +31,7 @@ public class PowerGaugeIntegrationTests
             Physics.SyncTransforms();
 
             combat.Punch(Vector3.forward);
+            combat.ResolveDueMelee(Time.time + 1f);
 
             Assert.That(gauge.CurrentValue, Is.EqualTo(10f));
         }
@@ -61,6 +62,7 @@ public class PowerGaugeIntegrationTests
             InvokePrivate(combat, "Awake");
 
             combat.Punch(Vector3.forward);
+            combat.ResolveDueMelee(Time.time + 1f);
 
             Assert.That(gauge.CurrentValue, Is.Zero);
         }
@@ -98,6 +100,7 @@ public class PowerGaugeIntegrationTests
             Physics.SyncTransforms();
 
             combat.CrossPunch(Vector3.forward);
+            combat.ResolveDueMelee(Time.time + 1f);
 
             Assert.That(gauge.CurrentValue, Is.EqualTo(15f));
         }
@@ -136,7 +139,7 @@ public class PowerGaugeIntegrationTests
             Physics.SyncTransforms();
 
             combat.SlideTackle(Vector3.forward);
-            InvokePrivate(combat, "FixedUpdate");
+            combat.ResolveSlideContacts(Time.time + combat.Config.Tackle.contactTime);
 
             Assert.That(gauge.CurrentValue, Is.EqualTo(15f));
         }

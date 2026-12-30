@@ -44,13 +44,13 @@ public class CombatController : MonoBehaviour, ICombatLocalEffects, IMatchResett
     /// <summary>온라인 권한을 주입한다. null이면 오프라인 처리로 되돌린다.</summary>
     public void SetAuthority(ICombatAuthority authority) => injectedAuthority = authority;
 
-    public float TackleActiveTime => Config.Tackle.activeTime;
-
     private readonly CombatActionCooldownTracker actionCooldowns = new CombatActionCooldownTracker();
     private readonly CombatActionCooldownTracker confirmedAiContactCooldowns = new CombatActionCooldownTracker();
     private float lastSlideTime = -999f;
     private float lastConfirmedAiTackle = -999f;
     private float slideActiveUntil = -999f;
+    private float slideContactAt = -999f;
+    private PendingMelee? pendingMelee;
     private readonly HashSet<CharacterState> hitThisSlide = new HashSet<CharacterState>();
     private static readonly Collider[] slideOverlapBuffer = new Collider[16];
 
@@ -197,10 +197,34 @@ public class CombatController : MonoBehaviour, ICombatLocalEffects, IMatchResett
         if (Authority.Submit(kind, lockedDirection, actionDirection) != CombatSubmitResult.ResolveHere)
             return true;
 
-        CharacterState nearest = Targeting.FindNearest(transform.position + lockedDirection * action.range, action.radius);
-        if (nearest != null)
-            Hit(nearest, kind);
+        // 주먹이 닿는 순간에 판정해야 피격 효과와 기절이 모션과 맞는다.
+        pendingMelee = new PendingMelee(kind, lockedDirection, action.range, action.radius, Time.time + action.contactTime);
+        ResolveDueMelee(Time.time);
         return true;
+    }
+
+    /// <summary>주먹이 닿을 시각이 된 펀치를 판정한다. 그 전에 기절하거나 잡혀 모션이 끊기면 취소한다.</summary>
+    public void ResolveDueMelee(float now)
+    {
+        if (pendingMelee == null)
+            return;
+
+        if (state != null && (state.IsStunned || state.IsGrabRestricted))
+        {
+            pendingMelee = null;
+            return;
+        }
+
+        PendingMelee melee = pendingMelee.Value;
+        if (now < melee.ContactAt)
+            return;
+
+        // 팔을 뻗고 있는 동안에는 뒤늦게 들어온 상대도 맞는다.
+        CharacterState nearest = Targeting.FindNearest(transform.position + melee.Direction * melee.Range, melee.Radius);
+        if (nearest != null || now >= melee.ContactAt + CombatConfig.MeleeContactDuration)
+            pendingMelee = null;
+        if (nearest != null)
+            Hit(nearest, melee.Kind);
     }
 
     public bool TryCrossPunch(Vector3 actionDirection)
@@ -246,6 +270,7 @@ public class CombatController : MonoBehaviour, ICombatLocalEffects, IMatchResett
         lastSlideTime = Time.time;
 
         slideActiveUntil = Time.time + tackle.activeTime;
+        slideContactAt = Time.time + tackle.contactTime;
         hitThisSlide.Clear();
         // 대시는 이동이라 소유자만 실제로 움직인다(비소유 인스턴스는 모터가 꺼져 있어 무시된다).
         motor.Dash(lockedDirection * Config.TackleVelocity, tackle.activeTime);
@@ -280,11 +305,21 @@ public class CombatController : MonoBehaviour, ICombatLocalEffects, IMatchResett
 
     private void FixedUpdate()
     {
-        // 슬라이딩 도중의 접촉 판정도 서버만 한다.
+        // 펀치와 슬라이딩의 접촉 판정은 서버만 한다.
         if (!Authority.CanResolveHits)
+        {
+            pendingMelee = null;
             return;
+        }
 
-        if (Time.time >= slideActiveUntil)
+        ResolveDueMelee(Time.time);
+        ResolveSlideContacts(Time.time);
+    }
+
+    /// <summary>발이 뻗어 나간 뒤부터 슬라이딩이 끝날 때까지 닿은 상대를 한 번씩 맞힌다.</summary>
+    public void ResolveSlideContacts(float now)
+    {
+        if (now < slideContactAt || now >= slideActiveUntil)
             return;
 
         int count = Physics.OverlapSphereNonAlloc(transform.position, Config.Tackle.hitRadius, slideOverlapBuffer);
@@ -313,6 +348,8 @@ public class CombatController : MonoBehaviour, ICombatLocalEffects, IMatchResett
         lastSlideTime = -999f;
         lastConfirmedAiTackle = -999f;
         slideActiveUntil = -999f;
+        slideContactAt = -999f;
+        pendingMelee = null;
         hitThisSlide.Clear();
         grab?.Release();
     }
@@ -471,5 +508,24 @@ public class CombatController : MonoBehaviour, ICombatLocalEffects, IMatchResett
 
         if (involvesLocalPlayer && actionCamera != null)
             actionCamera.PlayHitShake();
+    }
+
+    /// <summary>모션은 시작됐지만 아직 주먹이 닿지 않은 펀치.</summary>
+    private readonly struct PendingMelee
+    {
+        public readonly CombatActionKind Kind;
+        public readonly Vector3 Direction;
+        public readonly float Range;
+        public readonly float Radius;
+        public readonly float ContactAt;
+
+        public PendingMelee(CombatActionKind kind, Vector3 direction, float range, float radius, float contactAt)
+        {
+            Kind = kind;
+            Direction = direction;
+            Range = range;
+            Radius = radius;
+            ContactAt = contactAt;
+        }
     }
 }

@@ -7,6 +7,8 @@ using UnityEngine;
 /// </summary>
 public sealed class NetworkCombatAuthority : ICombatAuthority
 {
+    private const float DefaultContactDuration = 0.7f;
+
     private readonly NetworkPlayerAgent agent;
     private readonly CombatController combat;
 
@@ -26,7 +28,7 @@ public sealed class NetworkCombatAuthority : ICombatAuthority
         {
             // 잡기는 직접 P2P로만 전송한다. 그 밖에는 기존처럼 이 프로세스에서 잡고, NGO 요청·방송은 없다.
             return CombatRoutePolicy.Select(inputs) == CombatRoute.DirectPeer
-                && TryBeginDirectPeerAction(directP2p, kind, lockedDirection, combat.TackleActiveTime)
+                && TryBeginDirectPeerAction(directP2p, kind, lockedDirection)
                     ? CombatSubmitResult.HandledElsewhere
                     : CombatSubmitResult.ResolveHere;
         }
@@ -38,12 +40,12 @@ public sealed class NetworkCombatAuthority : ICombatAuthority
                 // 파워스턴은 대상이 있을 때만 시작하고, 실패해도 다른 경로로 넘기지 않는다.
                 if (agent.CombatReceiver == null || !agent.CombatReceiver.TryFindInteractionTarget(kind, lockedDirection, out _))
                     return CombatSubmitResult.Rejected;
-                return TryBeginDirectPeerAction(directP2p, kind, lockedDirection, combat.TackleActiveTime)
+                return TryBeginDirectPeerAction(directP2p, kind, lockedDirection)
                     ? CombatSubmitResult.HandledElsewhere
                     : CombatSubmitResult.Rejected;
             }
 
-            if (TryBeginDirectPeerAction(directP2p, kind, lockedDirection, combat.TackleActiveTime))
+            if (TryBeginDirectPeerAction(directP2p, kind, lockedDirection))
                 return CombatSubmitResult.HandledElsewhere;
 
             // 직접 P2P를 시작하지 못하면 기존처럼 NGO 경로로 이어서 처리한다.
@@ -112,30 +114,25 @@ public sealed class NetworkCombatAuthority : ICombatAuthority
     }
 
     /// <summary>
-    /// 직접 P2P 동작을 시작한다. 방어자가 판정할 접촉 지연과 동작 수명을 함께 보낸다.
+    /// 직접 P2P 동작을 시작한다. 모션이 닿는 시각과, 그 뒤로 접촉을 찾는 시간을 함께 정한다.
     /// </summary>
-    private static bool TryBeginDirectPeerAction(
-        DirectP2pCombatSync directP2p, CombatActionKind kind, Vector3 direction, float tackleActiveTime)
+    private bool TryBeginDirectPeerAction(DirectP2pCombatSync directP2p, CombatActionKind kind, Vector3 direction)
     {
         if (directP2p == null || !directP2p.IsReady)
             return false;
 
-        float contactDelay = GetContactDelay(kind);
-        float lifetime = kind == CombatActionKind.SlideTackle
-            ? Mathf.Max(0.5f, tackleActiveTime + 0.25f)
-            : Mathf.Max(0.8f, contactDelay + 0.25f);
-        return directP2p.TryBeginLocalAction(kind, direction, contactDelay, lifetime);
+        return directP2p.TryBeginLocalAction(kind, direction, combat.Config.GetContactTime(kind), GetContactDuration(kind));
     }
 
-    private static float GetContactDelay(CombatActionKind kind)
+    private float GetContactDuration(CombatActionKind kind)
     {
         switch (kind)
         {
-            case CombatActionKind.Punch: return 0.30f;
-            case CombatActionKind.CrossPunch: return 0.60f;
+            case CombatActionKind.Punch:
+            case CombatActionKind.CrossPunch: return CombatConfig.MeleeContactDuration;
             case CombatActionKind.SlideTackle:
-            case CombatActionKind.Grab: return 0.10f;
-            default: return 0f;
+                return Mathf.Max(0f, combat.Config.Tackle.activeTime - combat.Config.Tackle.contactTime);
+            default: return DefaultContactDuration;
         }
     }
 }

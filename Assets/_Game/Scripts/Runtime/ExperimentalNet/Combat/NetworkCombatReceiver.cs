@@ -237,7 +237,7 @@ public sealed class NetworkCombatReceiver
         }
     }
 
-    /// <summary>보고된 공격 시작 위치에서 이 선수(공격자)의 동작이 대상에게 닿을 수 있었는지.</summary>
+    /// <summary>보고된 공격 위치에서 이 선수(공격자)의 동작이 대상에게 닿을 수 있었는지.</summary>
     public bool IsPlausibleContact(CombatActionKind kind, Vector3 attackerOrigin, Vector3 targetPosition)
     {
         float reach;
@@ -249,7 +249,7 @@ public sealed class NetworkCombatReceiver
         else
             return false;
 
-        // 직접 P2P는 공격 시작 위치를 보고한다. 보고가 도착하기 전에 복제된 선수들이 움직였을 수 있다.
+        // 직접 P2P는 펀치면 주먹이 닿은 위치를, 그 밖에는 시작 위치를 보고한다. 보고가 도착하기 전에 복제된 선수들이 움직였을 수 있다.
         float maxDistance = reach + 2f;
         Vector3 fromObservedAttacker = transform.position - attackerOrigin;
         Vector3 toTarget = targetPosition - attackerOrigin;

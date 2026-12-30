@@ -10,6 +10,8 @@ using UnityEngine;
 public sealed class DirectP2pCombatSync : MonoBehaviour
 {
     private const float ResolvedIdRetentionSeconds = 8f;
+    /// <summary>접촉 요청을 보낸 뒤 방어자의 판정 결과를 기다리는 시간(초).</summary>
+    private const float ResultWaitSeconds = 0.5f;
 
     private readonly Dictionary<uint, PendingAction> pendingActions = new Dictionary<uint, PendingAction>();
     private readonly Dictionary<IncomingActionId, P2pCombatMessage> resolvedRequests = new Dictionary<IncomingActionId, P2pCombatMessage>();
@@ -17,6 +19,7 @@ public sealed class DirectP2pCombatSync : MonoBehaviour
     private readonly Dictionary<uint, float> retainedIds = new Dictionary<uint, float>();
 
     private NetworkPlayerAgent playerAgent;
+    private CharacterState state;
     private NetworkCombatReceiver Receiver => playerAgent != null ? playerAgent.CombatReceiver : null;
     private P2pPresentationDispatcher presentation;
     private IGameplayTransport transport;
@@ -33,6 +36,7 @@ public sealed class DirectP2pCombatSync : MonoBehaviour
     private void Awake()
     {
         playerAgent = GetComponent<NetworkPlayerAgent>();
+        state = GetComponent<CharacterState>();
         presentation = GetComponent<P2pPresentationDispatcher>();
     }
 
@@ -62,7 +66,15 @@ public sealed class DirectP2pCombatSync : MonoBehaviour
                 continue;
             }
 
-            if (pending.RequestSent || Time.time < pending.ContactAt
+            if (!pending.RequestSent && IsMotionInterrupted())
+            {
+                (expired ??= new List<uint>()).Add(pair.Key);
+                continue;
+            }
+
+            // 프레임이 길어져 접촉 구간을 건너뛰어도 한 번은 찾도록 이전 프레임 시각으로 끝을 판단한다.
+            bool contactOver = Time.time - Time.deltaTime > pending.ContactUntil;
+            if (pending.RequestSent || Time.time < pending.ContactAt || contactOver
                 || Receiver == null
                 || !Receiver.TryFindInteractionTarget(pending.ActionKind, pending.Direction, out CharacterState target)
                 || !target.TryGetComponent(out NetworkPlayerAgent targetAgent))
@@ -82,6 +94,9 @@ public sealed class DirectP2pCombatSync : MonoBehaviour
 
                 PendingAction pending = pendingActions[actionId];
                 pending.RequestSent = true;
+                // 펀치는 닿을 때까지 달려온 거리가 있으므로, 피격 방향은 시작 위치가 아니라 지금 위치로 정한다.
+                if (pending.ActionKind == CombatActionKind.Punch || pending.ActionKind == CombatActionKind.CrossPunch)
+                    pending.Origin = transform.position;
                 pendingActions[actionId] = pending;
                 if (target.IsAIControlled)
                 {
@@ -99,7 +114,7 @@ public sealed class DirectP2pCombatSync : MonoBehaviour
                 pendingActions.Remove(actionId);
     }
 
-    public bool TryBeginLocalAction(CombatActionKind actionKind, Vector3 direction, float contactDelay, float lifetime)
+    public bool TryBeginLocalAction(CombatActionKind actionKind, Vector3 direction, float contactDelay, float contactDuration)
     {
         if (!IsReady || !IsLocalHumanPlayer())
             return false;
@@ -114,9 +129,10 @@ public sealed class DirectP2pCombatSync : MonoBehaviour
             ActionKind = actionKind,
             Origin = transform.position,
             Direction = normalizedDirection,
-            ContactAt = Time.time + Mathf.Max(0f, contactDelay),
-            ExpiresAt = Time.time + Mathf.Max(contactDelay, lifetime)
+            ContactAt = Time.time + Mathf.Max(0f, contactDelay)
         };
+        pending.ContactUntil = pending.ContactAt + Mathf.Max(0f, contactDuration);
+        pending.ExpiresAt = pending.ContactUntil + ResultWaitSeconds;
         pendingActions.Add(actionId, pending);
         if (!TryBroadcast(new P2pCombatMessage(P2pCombatMessageKind.ActionStart, actionId, nextSequence++, actionKind,
                 P2pCombatResolution.Hit, pending.Origin, pending.Direction)))
@@ -279,6 +295,8 @@ public sealed class DirectP2pCombatSync : MonoBehaviour
             && transport.TrySendTo(targetPeerId, new GameplayPacket(GameplayPacketType.Combat, payload));
     }
 
+    /// <summary>닿기 전에 기절하거나 잡히면 모션이 끊기므로 그 동작은 맞지 않는다.</summary>
+    private bool IsMotionInterrupted() => state != null && (state.IsStunned || state.IsGrabRestricted);
     private bool IsHumanMatchPlayer() => testingConfigured || playerAgent != null && playerAgent.IsSpawned && !playerAgent.IsAIControlled;
     private bool IsLocalHumanPlayer() => testingConfigured ? isLocalHuman : IsHumanMatchPlayer() && playerAgent.IsLocalHumanPlayer;
     private bool IsRemoteHumanPlayer() => !testingConfigured && IsHumanMatchPlayer() && !playerAgent.IsLocalHumanPlayer;
@@ -318,6 +336,7 @@ public sealed class DirectP2pCombatSync : MonoBehaviour
         public Vector3 Origin;
         public Vector3 Direction;
         public float ContactAt;
+        public float ContactUntil;
         public float ExpiresAt;
         public bool RequestSent;
     }

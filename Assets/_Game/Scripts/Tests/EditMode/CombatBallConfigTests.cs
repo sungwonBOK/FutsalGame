@@ -236,6 +236,8 @@ public class CombatBallConfigTests
             Physics.SyncTransforms();
 
             combat.Punch(Vector3.forward);
+            combat.ResolveDueMelee(Time.time + 1f);
+            Assume.That(victimState.IsStunned);
 
             Assert.That(ball.CurrentOwner, Is.SameAs(victimBall));
         }

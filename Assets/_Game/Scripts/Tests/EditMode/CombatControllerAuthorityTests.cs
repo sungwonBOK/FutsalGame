@@ -27,6 +27,7 @@ public class CombatControllerAuthorityTests
         Physics.SyncTransforms();
 
         attacker.Punch(Vector3.forward);
+        attacker.ResolveDueMelee(Time.time + 1f);
 
         Assert.That(target.IsStunned, Is.True);
     }
@@ -41,6 +42,7 @@ public class CombatControllerAuthorityTests
         Physics.SyncTransforms();
 
         attacker.Punch(Vector3.forward);
+        attacker.ResolveDueMelee(Time.time + 1f);
 
         Assert.That(target.IsStunned, Is.False);
     }
@@ -55,6 +57,7 @@ public class CombatControllerAuthorityTests
         Physics.SyncTransforms();
 
         attacker.Punch(Vector3.forward);
+        attacker.ResolveDueMelee(Time.time + 1f);
 
         Assert.That(target.IsStunned, Is.True);
         Assert.That(authority.Submitted, Has.Count.EqualTo(1));
@@ -79,6 +82,7 @@ public class CombatControllerAuthorityTests
         Physics.SyncTransforms();
 
         Perform(attacker, kind, Vector3.forward);
+        attacker.ResolveDueMelee(Time.time + 1f);
         InvokePrivate(attacker, "FixedUpdate");
 
         Assert.That(authority.Submitted, Has.Count.EqualTo(1));
@@ -96,6 +100,7 @@ public class CombatControllerAuthorityTests
 
         attacker.Punch(Vector3.forward);
         attacker.Punch(Vector3.forward);
+        attacker.ResolveDueMelee(Time.time + 1f);
 
         Assert.That(authority.Submitted, Has.Count.EqualTo(1));
     }
@@ -110,6 +115,89 @@ public class CombatControllerAuthorityTests
         Assert.That(attacker.TryPowerStun(Vector3.forward), Is.EqualTo(expected));
     }
 
+    [TestCase(CombatActionKind.Punch)]
+    [TestCase(CombatActionKind.CrossPunch)]
+    public void APunchHitsWhenTheFistLandsAndNotWhenTheButtonIsPressed(CombatActionKind kind)
+    {
+        CombatController attacker = CreateCombatant("Attacker", Vector3.zero);
+        CharacterState target = CreateCombatant("Target", Vector3.forward).GetComponent<CharacterState>();
+        FakeCombatAuthority authority = new FakeCombatAuthority();
+        attacker.SetAuthority(authority);
+        Physics.SyncTransforms();
+        float contactTime = attacker.Config.GetContactTime(kind);
+        Assume.That(contactTime, Is.GreaterThan(0.05f));
+
+        Perform(attacker, kind, Vector3.forward);
+        attacker.ResolveDueMelee(Time.time + contactTime - 0.02f);
+        Assert.That(authority.PublishedVictims, Is.Empty);
+        Assert.That(target.IsStunned, Is.False);
+
+        attacker.ResolveDueMelee(Time.time + contactTime);
+        attacker.ResolveDueMelee(Time.time + contactTime + 0.02f);
+        Assert.That(authority.PublishedVictims, Is.EqualTo(new[] { target }));
+        Assert.That(target.IsStunned, Is.True);
+    }
+
+    [Test]
+    public void APunchMissesATargetThatLeftBeforeTheFistLands()
+    {
+        CombatController attacker = CreateCombatant("Attacker", Vector3.zero);
+        CharacterState target = CreateCombatant("Target", Vector3.forward).GetComponent<CharacterState>();
+        Physics.SyncTransforms();
+
+        attacker.Punch(Vector3.forward);
+        target.transform.position = Vector3.forward * 6f;
+        Physics.SyncTransforms();
+        attacker.ResolveDueMelee(Time.time + 1f);
+
+        Assert.That(target.IsStunned, Is.False);
+    }
+
+    [Test]
+    public void AnAttackerStunnedBeforeTheFistLandsDoesNotHit()
+    {
+        CombatController attacker = CreateCombatant("Attacker", Vector3.zero);
+        CharacterState target = CreateCombatant("Target", Vector3.forward).GetComponent<CharacterState>();
+        Physics.SyncTransforms();
+
+        attacker.Punch(Vector3.forward);
+        attacker.GetComponent<CharacterState>().ApplyHit(Vector3.zero, 1f);
+        attacker.ResolveDueMelee(Time.time + 1f);
+
+        Assert.That(target.IsStunned, Is.False);
+    }
+
+    [Test]
+    public void AKickoffResetDropsAPunchThatHasNotLanded()
+    {
+        CombatController attacker = CreateCombatant("Attacker", Vector3.zero);
+        CharacterState target = CreateCombatant("Target", Vector3.forward).GetComponent<CharacterState>();
+        Physics.SyncTransforms();
+
+        attacker.Punch(Vector3.forward);
+        attacker.ResetCombatState();
+        attacker.ResolveDueMelee(Time.time + 1f);
+
+        Assert.That(target.IsStunned, Is.False);
+    }
+
+    [Test]
+    public void ASlideHitsOnlyAfterTheLegIsOut()
+    {
+        CombatController attacker = CreateCombatant("Attacker", Vector3.zero);
+        CharacterState target = CreateCombatant("Target", Vector3.forward * 0.5f).GetComponent<CharacterState>();
+        Physics.SyncTransforms();
+        float contactTime = attacker.Config.GetContactTime(CombatActionKind.SlideTackle);
+        Assume.That(contactTime, Is.GreaterThan(0.02f));
+
+        attacker.SlideTackle(Vector3.forward);
+        attacker.ResolveSlideContacts(Time.time + contactTime - 0.02f);
+        Assert.That(target.IsStunned, Is.False);
+
+        attacker.ResolveSlideContacts(Time.time + contactTime);
+        Assert.That(target.IsStunned, Is.True);
+    }
+
     [Test]
     public void ClearingTheAuthorityReturnsToOfflineResolution()
     {
@@ -120,6 +208,7 @@ public class CombatControllerAuthorityTests
         Physics.SyncTransforms();
 
         attacker.Punch(Vector3.forward);
+        attacker.ResolveDueMelee(Time.time + 1f);
 
         Assert.That(target.IsStunned, Is.True);
     }

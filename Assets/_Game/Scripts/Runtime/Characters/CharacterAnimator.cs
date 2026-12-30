@@ -68,7 +68,8 @@ public class CharacterAnimator : MonoBehaviour
         if (animator == null) return;
 
         animator.SetFloat(PSpeed, MeasureSpeed());
-        animator.speed = locomotion != null && locomotion.IsBurstSprinting ? 1.4f : 1f;
+        // 공격 모션은 빨라지면 주먹이 닿는 시각(CombatConfig의 contactTime)과 어긋나므로 달리기만 빠르게 한다.
+        animator.speed = locomotion != null && locomotion.IsBurstSprinting && !IsAttackAnimationActive() ? 1.4f : 1f;
 
         // 기절 상태 → IsStunned
         animator.SetBool(PStunned, state != null && state.IsStunned);
@@ -194,6 +195,19 @@ public class CharacterAnimator : MonoBehaviour
             return true;
 
         return animator.IsInTransition(0) && IsGrabState(animator.GetNextAnimatorStateInfo(0));
+    }
+
+    private bool IsAttackAnimationActive()
+    {
+        return IsAttackState(animator.GetCurrentAnimatorStateInfo(0))
+            || animator.IsInTransition(0) && IsAttackState(animator.GetNextAnimatorStateInfo(0));
+    }
+
+    private static bool IsAttackState(AnimatorStateInfo stateInfo)
+    {
+        return stateInfo.IsName("Base Layer.Punch")
+            || stateInfo.IsName("Base Layer.CrossPunch")
+            || stateInfo.IsName("Base Layer.Slide");
     }
 
     private static bool IsGrabState(AnimatorStateInfo stateInfo)

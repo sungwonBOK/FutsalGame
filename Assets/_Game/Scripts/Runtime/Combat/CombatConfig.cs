@@ -41,8 +41,10 @@ public class CombatConfig : ScriptableObject
         [Min(0f)] public float knockbackForce;
         [Min(0f)] public float hitStunTime;
         [Min(0f)] public float ballKnockForce;
+        [Tooltip("슬라이딩을 시작하고 발이 뻗어 나가기까지의 시간(초). 그 전에는 맞지 않는다.")]
+        [Min(0f)] public float contactTime;
 
-        public TackleSettings(float prepareTime, float activeTime, float recoveryTime, float distance, float hitRadius, float cooldown, float knockbackForce, float hitStunTime, float ballKnockForce)
+        public TackleSettings(float prepareTime, float activeTime, float recoveryTime, float distance, float hitRadius, float cooldown, float knockbackForce, float hitStunTime, float ballKnockForce, float contactTime)
         {
             this.prepareTime = prepareTime;
             this.activeTime = activeTime;
@@ -53,6 +55,7 @@ public class CombatConfig : ScriptableObject
             this.knockbackForce = knockbackForce;
             this.hitStunTime = hitStunTime;
             this.ballKnockForce = ballKnockForce;
+            this.contactTime = contactTime;
         }
     }
 
@@ -98,18 +101,37 @@ public class CombatConfig : ScriptableObject
     [Header("Action Catalog")]
     public CombatActionDefinition[] Actions =
     {
-        new CombatActionDefinition(CombatActionId.BasicPunch, 1.2f, 1.3f, 0.7f, 4f, 1f, false, 0f, "Punch", 1f),
-        new CombatActionDefinition(CombatActionId.CrossPunch, 1.2f, 1.3f, 0.7f, 8f, 1f, true, 6f, "CrossPunch", 2f)
+        new CombatActionDefinition(CombatActionId.BasicPunch, 1.2f, 1.3f, 0.7f, 4f, 1f, false, 0f, "Punch", 1f, 0.52f),
+        new CombatActionDefinition(CombatActionId.CrossPunch, 1.2f, 1.3f, 0.7f, 8f, 1f, true, 6f, "CrossPunch", 2f, 0.52f)
     };
 
     [Header("Tackle")]
-    public TackleSettings Tackle = new TackleSettings(0f, 0.35f, 0f, 4.2f, 0.8f, 3f, 8f, 1f, 6f);
+    public TackleSettings Tackle = new TackleSettings(0f, 0.35f, 0f, 4.2f, 0.8f, 3f, 8f, 1f, 6f, 0.1f);
 
     [Header("Grab")]
     public GrabSettings Grab = new GrabSettings(1.3f, 0.7f, 1.5f, 0.5f, 0.15f, 1.5f);
 
     [Header("Assist")]
     public AssistSettings Assist = new AssistSettings(2f, 30f, 0.18f);
+
+    /// <summary>주먹이 닿은 뒤 팔을 뻗고 있는 시간(초).</summary>
+    public const float MeleeContactDuration = 0.1f;
+    private const float GrabContactTime = 0.1f;
+
+    /// <summary>모션 시작부터 상대에게 닿기까지의 시간(초). 오프라인·호스트·직접 P2P가 같은 값을 쓴다.</summary>
+    public float GetContactTime(CombatActionKind kind)
+    {
+        switch (kind)
+        {
+            case CombatActionKind.Punch:
+                return TryGetAction(CombatActionId.BasicPunch, out CombatActionDefinition punch) ? punch.contactTime : 0f;
+            case CombatActionKind.CrossPunch:
+                return TryGetAction(CombatActionId.CrossPunch, out CombatActionDefinition cross) ? cross.contactTime : 0f;
+            case CombatActionKind.SlideTackle: return Tackle.contactTime;
+            case CombatActionKind.Grab: return GrabContactTime;
+            default: return 0f;
+        }
+    }
 
     public float TackleVelocity => Tackle.distance / Mathf.Max(0.0001f, Tackle.activeTime);
 
@@ -139,7 +161,8 @@ public class CombatConfig : ScriptableObject
                 true,
                 Tackle.ballKnockForce,
                 "CrossPunch",
-                2f);
+                2f,
+                0.52f);
             return true;
         }
 
