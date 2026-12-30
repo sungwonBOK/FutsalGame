@@ -119,6 +119,13 @@
 - Unity EditMode 210개와 Windows 개발 빌드가 통과했다. 같은 PC의 별도 Windows 실행 파일에서 사람 1명 + AI 3명의 공 획득·드리블·슛과 사람 1대1의 게스트 슛, 호스트 태클로 인한 게스트의 공 방출, 득점 동기화, 킥오프 공 리셋을 확인했다. 득점 테스트는 공을 골 트리거에 배치해 실행했다.
 - 물리적으로 분리된 두 PC의 온라인 방에서 공 경합과 태클, 차지 슛·패스의 체감 지연을 확인해야 한다.
 
+## 2026-12-30 창고 경기장 겉모습 개편
+
+- 기본 구장(`WarehouseArenaPreview`)의 코트 도색, 팀 색 벽화, LED 광고판, 유리 펜스, 관중석, 창과 천창, 조명을 새로 만들었다. 왼쪽(서쪽)은 파랑, 오른쪽(동쪽)은 빨강이다. 충돌체, 골대, 득점 판정, 스폰 위치는 바꾸지 않았다.
+- 메시·텍스처·재질은 모두 `Assets/_Game/Scripts/Editor/Arena`의 코드가 만들며 외부 에셋은 없다. 결과물은 `Assets/_Game/Environment/WarehouseArena/Generated`에 있다. 직접 고치지 말고 코드를 고친 뒤 `Tools/Futsal/Arena/Rebuild Warehouse`, 이어서 `Bake Warehouse Lighting`을 실행한다.
+- 원본 FBX는 철골과 셔터만 보이고 나머지는 꺼 두었다. 새 겉모습은 `Arena Geometry` 스케일을 따라가지 않으므로, 코트 크기를 바꿀 때는 `WarehouseArenaLayout.cs` 치수도 함께 바꾸고 다시 만든다.
+- 조명은 라이트맵, 라이트 프로브, 반사 프로브로 굽고, 실시간 조명은 그림자를 만드는 방향광 하나만 남겼다.
+
 ## 2026-11-13 창고형 풋살장 프리뷰
 
 - `Assets/_Game/Scenes/WarehouseArenaPreview.unity`의 창고형 코트는 72×36m 테스트 크기다. `Arena Geometry`의 X/Z 스케일을 조절하면 36×18m 원본 모델과 바닥·벽 충돌체가 함께 변경된다. 모델은 `Assets/_Game/Environment/WarehouseArena/WarehouseArena.fbx`, Blender 원본은 `ArtSource/Maps/WarehouseArena_Blockout.blend`에 있다.
