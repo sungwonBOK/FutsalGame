@@ -19,6 +19,7 @@ public sealed class HairPart : IDisposable
     }
 
     /// <summary>머리 뼈에 통째로 붙는 머리카락.</summary>
+    /// <param name="head">머리 기준 좌표를 나타내는 트랜스폼.</param>
     public static HairPart OnHead(Transform head, int layer, Material material)
     {
         var item = new GameObject("Hair") { layer = layer };
@@ -42,12 +43,14 @@ public sealed class HairPart : IDisposable
     }
 
     /// <param name="next">방금 빌린 메시. null이면 숨긴다.</param>
-    public void Show(HairMeshPool.Entry next, FaceSculpt sculpt)
+    /// <param name="stamp">조절값으로 바뀐 모양의 지문.</param>
+    /// <param name="rootShift">피부 정점마다 조절값으로 움직인 거리(머리 기준). 움직이지 않았으면 null.</param>
+    public void Show(HairMeshPool.Entry next, FaceSculpt sculpt, int stamp, Vector3[] rootShift)
     {
         HairMeshPool.Entry before = entry;
         entry = next;
         Renderer.enabled = next != null;
-        assign(next != null ? sculpted.Show(next.Surface, sculpt) : null);
+        assign(next != null ? sculpted.Show(next.Surface, sculpt, stamp, rootShift) : null);
         if (before != null)
             HairMeshPool.Release(before);
     }

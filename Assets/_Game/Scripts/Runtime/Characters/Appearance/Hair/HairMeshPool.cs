@@ -55,23 +55,24 @@ public static class HairMeshPool
         Scalps.Clear();
     }
 
-    /// <param name="head">스킨 메시의 뼈 중 머리의 번호.</param>
-    public static Entry Acquire(Key key, string[] parts, int head, AppearanceAssets assets)
+    /// <param name="toHead">피부 메시 좌표를 머리 기준 좌표로 옮기는 행렬.</param>
+    /// <param name="shirt">긴 머리가 뚫고 들어가면 안 되는 셔츠. 없으면 null.</param>
+    public static Entry Acquire(Key key, string[] parts, Matrix4x4 toHead, AppearanceAssets assets, Mesh shirt)
     {
         if (!Entries.TryGetValue(key, out Entry entry) || entry.Surface.Source == null)
         {
             if (!Scalps.TryGetValue(key.Skin, out HairScalp scalp))
-                Scalps[key.Skin] = scalp = new HairScalp(key.Skin, parts, head, assets);
+                Scalps[key.Skin] = scalp = new HairScalp(key.Skin, parts, toHead, assets, shirt);
             HairMeshData data = key.Beard
                 ? BeardStyles.Build(scalp, BeardStyles.All[key.Style], key.Tweaks.Length)
                 : HairBuilder.Build(scalp, HairStyles.All[key.Style], key.Tweaks);
-            Matrix4x4 toHead = Matrix4x4.identity;
             if (key.Beard)
+                AttachToSkin(data, key.Skin, toHead);
+            Entries[key] = entry = new Entry
             {
-                AttachToSkin(data, key.Skin, head);
-                toHead = key.Skin.bindposes[head];
-            }
-            Entries[key] = entry = new Entry { Key = key, Surface = FaceSculptSurface.ForHair(data.Mesh, data.Anchors, toHead) };
+                Key = key,
+                Surface = FaceSculptSurface.ForHair(data.Mesh, data.Anchors, key.Beard ? toHead : Matrix4x4.identity, data.SkinVertices)
+            };
         }
         entry.Users++;
         entry.LastUsed = ++clock;
@@ -103,9 +104,9 @@ public static class HairMeshPool
     }
 
     /// <summary>수염이 턱과 볼의 뼈를 따라 움직이도록, 뿌리내린 피부의 뼈 가중치를 물려받게 한다.</summary>
-    private static void AttachToSkin(HairMeshData data, Mesh skin, int head)
+    private static void AttachToSkin(HairMeshData data, Mesh skin, Matrix4x4 toHead)
     {
-        Matrix4x4 fromHead = skin.bindposes[head].inverse;
+        Matrix4x4 fromHead = toHead.inverse;
         data.Mesh.vertices = Array.ConvertAll(data.Mesh.vertices, vertex => fromHead.MultiplyPoint3x4(vertex));
         data.Mesh.normals = Array.ConvertAll(data.Mesh.normals, normal => fromHead.MultiplyVector(normal).normalized);
         data.Mesh.tangents = Array.ConvertAll(data.Mesh.tangents, tangent =>

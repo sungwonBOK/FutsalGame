@@ -5,7 +5,7 @@ using Object = UnityEngine.Object;
 
 public class FaceSculptTests
 {
-    private static readonly Vector3 NoseTip = new Vector3(0f, .031f, .1282f);
+    private static readonly Vector3 NoseTip = new Vector3(0f, .0229f, .1155f);
     private static readonly Vector3 Cheek = new Vector3(.0502f, .03f, .0904f);
 
     [Test]
@@ -91,9 +91,10 @@ public class FaceSculptTests
         GameObject model = Object.Instantiate(assets.previewPrefab);
         try
         {
-            var skin = Array.Find(model.GetComponentsInChildren<SkinnedMeshRenderer>(), r => r.name == "BASE");
+            var skin = Array.Find(model.GetComponentsInChildren<SkinnedMeshRenderer>(), r => r.name == "Body");
+            var eyes = Array.Find(model.GetComponentsInChildren<SkinnedMeshRenderer>(), r => r.name == "Eyes");
             Mesh source = skin.sharedMesh;
-            Vector3[] before = source.vertices;
+            Vector3[] before = source.vertices, eyeBefore = eyes.sharedMesh.vertices;
             var view = model.GetComponent<CharacterAppearanceView>();
             var appearance = new CharacterAppearance();
             for (int i = 0; i < FaceSculptLayout.Count; i++)
@@ -102,13 +103,18 @@ public class FaceSculptTests
             view.Apply(appearance);
 
             Assert.AreNotSame(source, skin.sharedMesh);
-            Vector3[] after = skin.sharedMesh.vertices;
-            int[] eye = source.GetTriangles(13);
-            float restWidth = Vector3.Distance(before[eye[0]], before[eye[1]]);
-            Assert.AreEqual(restWidth, Vector3.Distance(after[eye[0]], after[eye[1]]), 1e-5f);
-            Assert.Greater(Vector3.Distance(before[eye[0]], after[eye[0]]), .002f);
-            int foot = source.GetTriangles(5)[0];
-            Assert.AreEqual(before[foot], after[foot]);
+            Vector3[] after = skin.sharedMesh.vertices, eyeAfter = eyes.sharedMesh.vertices;
+            int[] eye = eyes.sharedMesh.triangles;
+            float restWidth = Vector3.Distance(eyeBefore[eye[0]], eyeBefore[eye[1]]);
+            Assert.AreEqual(restWidth, Vector3.Distance(eyeAfter[eye[0]], eyeAfter[eye[1]]), 1e-5f);
+            Assert.Greater(Vector3.Distance(eyeBefore[eye[0]], eyeAfter[eye[0]]), .002f);
+            // 얼굴에서 가장 먼 정점(손이나 발)은 움직이지 않는다.
+            Vector3 face = before[source.GetTriangles(0)[0]];
+            int foot = 0;
+            for (int i = 1; i < before.Length; i++)
+                if ((before[i] - face).sqrMagnitude > (before[foot] - face).sqrMagnitude)
+                    foot = i;
+            Assert.Less(Vector3.Distance(before[foot], after[foot]), 1e-6f);
 
             view.Apply(new CharacterAppearance());
             Vector3[] restored = skin.sharedMesh.vertices;

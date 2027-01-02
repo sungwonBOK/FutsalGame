@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System;
 using NUnit.Framework;
 using UnityEditor;
@@ -48,7 +49,7 @@ public class CharacterAppearanceTests
     public void OlderDataWithFewerItemsKeepsMissingItemsNeutral()
     {
         // 버전, 선택 1개(피부 3), 슬라이더 1개(최대)
-        Assert.IsTrue(CharacterAppearance.TryDecode(new byte[] { 1, 1, 3, 1, 255 }, out CharacterAppearance decoded));
+        Assert.IsTrue(CharacterAppearance.TryDecode(new byte[] { 3, 1, 3, 1, 255 }, out CharacterAppearance decoded));
 
         Assert.AreEqual(3, decoded.GetChoice(AppearanceChoice.SkinTone));
         Assert.AreEqual(1f, decoded.GetSlider((AppearanceSlider)0));
@@ -96,26 +97,74 @@ public class CharacterAppearanceTests
     }
 
     [Test]
-    public void EverySliderChangesTheModelAndNeutralRestoresIt()
+    public void DataOfTheOldModelIsRejected()
+    {
+        byte[] data = new CharacterAppearance().Encode();
+        data[0] = 2;
+
+        Assert.IsFalse(CharacterAppearance.TryDecode(data, out _));
+    }
+
+    [Test]
+    public void EveryShapeSliderAndChoiceMovesTheModelAndNeutralDoesNot()
+    {
+        AppearanceAssets assets = Resources.Load<AppearanceAssets>(AppearanceAssets.ResourcePath);
+        AppearanceMorphs morphs = AppearanceMorphs.From(assets.morphs);
+        var shift = new Vector3[morphs.PointCount];
+        Assert.IsEmpty(morphs.UnknownNames);
+
+        morphs.Blend(new CharacterAppearance(), shift);
+        Assert.IsFalse(System.Array.Exists(shift, each => each != Vector3.zero));
+
+        var sliders = new List<AppearanceSlider>();
+        foreach ((AppearanceSlider first, AppearanceSlider last) in new[]
+        {
+            (AppearanceSlider.HeadWidth, AppearanceSlider.EarAngle), (AppearanceSlider.BodyBuild, AppearanceSlider.NeckThickness),
+            (AppearanceSlider.ChestSize, AppearanceSlider.LegThickness), (AppearanceSlider.HipSize, AppearanceSlider.HandSize),
+            (AppearanceSlider.EyeInnerCorner, AppearanceSlider.EarLobe)
+        })
+            for (int i = (int)first; i <= (int)last; i++)
+                sliders.Add((AppearanceSlider)i);
+        foreach (AppearanceSlider slider in sliders)
+            foreach (float value in new[] { -1f, 1f })
+            {
+                var appearance = new CharacterAppearance();
+                appearance.SetSlider(slider, value);
+                morphs.Blend(appearance, shift);
+                Assert.IsTrue(System.Array.Exists(shift, each => each.sqrMagnitude > 1e-8f), slider + " " + value);
+            }
+
+        foreach (AppearanceChoice choice in new[] { AppearanceChoice.FaceBase, AppearanceChoice.FaceShape, AppearanceChoice.BodyType, AppearanceChoice.Sex })
+            for (int option = 1; option < AppearanceOptions.CountOf(choice); option++)
+            {
+                var appearance = new CharacterAppearance();
+                appearance.SetChoice(choice, option);
+                morphs.Blend(appearance, shift);
+                Assert.IsTrue(System.Array.Exists(shift, each => each.sqrMagnitude > 1e-8f), choice + " " + option);
+            }
+    }
+
+    [Test]
+    public void HeightAndHeadSizeChangeTheSkeletonAndNeutralRestoresIt()
     {
         AppearanceAssets assets = Resources.Load<AppearanceAssets>(AppearanceAssets.ResourcePath);
         GameObject model = Object.Instantiate(assets.previewPrefab);
         try
         {
-            Transform body = model.transform.Find("AfricanFootballPlayerVisual");
+            Transform body = model.transform.Find("PlayerBody");
             var rig = new AppearanceBoneRig(body);
             Assert.IsEmpty(rig.MissingBones);
             rig.Apply(new CharacterAppearance());
             string neutral = Describe(body);
 
-            for (int i = 0; i <= (int)AppearanceSlider.LegThickness; i++)
+            foreach (AppearanceSlider slider in new[] { AppearanceSlider.BodyHeight, AppearanceSlider.HeadSize })
             {
                 var appearance = new CharacterAppearance();
-                appearance.SetSlider((AppearanceSlider)i, 1f);
+                appearance.SetSlider(slider, 1f);
                 rig.Apply(appearance);
-                Assert.AreNotEqual(neutral, Describe(body), ((AppearanceSlider)i).ToString());
+                Assert.AreNotEqual(neutral, Describe(body), slider.ToString());
                 rig.Apply(new CharacterAppearance());
-                Assert.AreEqual(neutral, Describe(body), ((AppearanceSlider)i).ToString());
+                Assert.AreEqual(neutral, Describe(body), slider.ToString());
             }
         }
         finally
@@ -125,28 +174,40 @@ public class CharacterAppearanceTests
     }
 
     [Test]
-    public void LimbThicknessKeepsHandPosition()
+    public void ClothesAndFaceFollowTheBodyShape()
     {
         AppearanceAssets assets = Resources.Load<AppearanceAssets>(AppearanceAssets.ResourcePath);
         GameObject model = Object.Instantiate(assets.previewPrefab);
         try
         {
-            Transform body = model.transform.Find("AfricanFootballPlayerVisual");
-            Transform hand = System.Array.Find(body.GetComponentsInChildren<Transform>(), t => t.name == "lHand");
+            var view = model.GetComponent<CharacterAppearanceView>();
+            var shirt = System.Array.Find(model.GetComponentsInChildren<SkinnedMeshRenderer>(), each => each.name == "Shirt");
+            var lashes = System.Array.Find(model.GetComponentsInChildren<SkinnedMeshRenderer>(), each => each.name == "Lashes");
+            view.Apply(new CharacterAppearance());
+            Vector3[] shirtBefore = shirt.sharedMesh.vertices, lashBefore = lashes.sharedMesh.vertices;
+
             var appearance = new CharacterAppearance();
-            var rig = new AppearanceBoneRig(body);
-            rig.Apply(appearance);
-            Vector3 before = hand.position, size = hand.lossyScale;
+            appearance.SetChoice(AppearanceChoice.BodyType, 1);
+            appearance.SetSlider(AppearanceSlider.EyeHeight, 1f);
+            view.Apply(appearance);
 
-            appearance.SetSlider(AppearanceSlider.ArmThickness, 1f);
-            rig.Apply(appearance);
-
-            Assert.Less(Vector3.Distance(before, hand.position), 0.001f);
-            Assert.Less(Vector3.Distance(size, hand.lossyScale), 0.001f);
+            Assert.Greater(Largest(shirtBefore, shirt.sharedMesh.vertices), .005f);
+            Assert.Greater(Largest(lashBefore, lashes.sharedMesh.vertices), .0005f);
+            view.Apply(new CharacterAppearance());
+            Assert.Less(Largest(shirtBefore, shirt.sharedMesh.vertices), 1e-6f);
         }
         finally
         {
             Object.DestroyImmediate(model);
+        }
+
+        static float Largest(Vector3[] before, Vector3[] after)
+        {
+            Assert.AreEqual(before.Length, after.Length);
+            float largest = 0f;
+            for (int i = 0; i < before.Length; i++)
+                largest = Mathf.Max(largest, (after[i] - before[i]).magnitude);
+            return largest;
         }
     }
 

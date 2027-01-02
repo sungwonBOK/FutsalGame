@@ -13,37 +13,43 @@ internal sealed class AppearanceScreen : MonoBehaviour
 {
     private enum CustomizeTab { Sculpt, Examples, Face, Eyes, Nose, Mouth, Hair, Beard, Colors, Body }
 
+    /// <summary>탭마다 먼저 보이는 조절 항목. 자주 쓰는 것만 둔다.</summary>
     private static readonly Dictionary<CustomizeTab, (AppearanceSlider slider, string label)[]> TabSliders =
         new Dictionary<CustomizeTab, (AppearanceSlider, string)[]>
     {
         [CustomizeTab.Face] = new[]
         {
+            (AppearanceSlider.FaceShapeAmount, "얼굴형 세기"), (AppearanceSlider.FaceFat, "얼굴 살"),
             (AppearanceSlider.HeadWidth, "얼굴 너비"), (AppearanceSlider.HeadLength, "얼굴 길이"),
             (AppearanceSlider.Cheekbones, "광대"), (AppearanceSlider.CheekFullness, "볼살"),
             (AppearanceSlider.JawWidth, "턱 너비"), (AppearanceSlider.JawHeight, "턱 각도"),
             (AppearanceSlider.ChinLength, "턱끝 길이"), (AppearanceSlider.ChinWidth, "턱끝 너비"),
-            (AppearanceSlider.ChinForward, "턱끝 돌출"), (AppearanceSlider.EarSize, "귀 크기"),
-            (AppearanceSlider.EarAngle, "귀 벌어짐")
+            (AppearanceSlider.ChinForward, "턱끝 돌출"), (AppearanceSlider.ForeheadHeight, "이마 높이")
         },
         [CustomizeTab.Eyes] = new[]
         {
             (AppearanceSlider.EyeSize, "눈 크기"), (AppearanceSlider.EyeSpacing, "눈 사이"),
             (AppearanceSlider.EyeHeight, "눈 높이"), (AppearanceSlider.EyeTilt, "눈꼬리"),
-            (AppearanceSlider.EyeOpen, "눈 뜨기"), (AppearanceSlider.BrowHeight, "눈썹 높이"),
-            (AppearanceSlider.BrowTilt, "눈썹 기울기"), (AppearanceSlider.BrowDepth, "눈썹뼈 돌출")
+            (AppearanceSlider.EyeOpen, "눈 뜨기"), (AppearanceSlider.EyeFold, "눈 앞쪽 주름"),
+            (AppearanceSlider.EyelidCrease, "쌍꺼풀"), (AppearanceSlider.EyeDepth, "눈 깊이"),
+            (AppearanceSlider.BrowHeight, "눈썹 높이"), (AppearanceSlider.BrowTilt, "눈썹 기울기"),
+            (AppearanceSlider.BrowThickness, "눈썹 굵기"), (AppearanceSlider.BrowSpacing, "눈썹 사이")
         },
         [CustomizeTab.Nose] = new[]
         {
             (AppearanceSlider.NoseWidth, "코 너비"), (AppearanceSlider.NoseLength, "코 길이"),
             (AppearanceSlider.NoseProjection, "코 높이"), (AppearanceSlider.BridgeHeight, "콧대 높이"),
             (AppearanceSlider.BridgeWidth, "콧대 너비"), (AppearanceSlider.NoseTip, "코끝 각도"),
-            (AppearanceSlider.NostrilSize, "콧볼 크기")
+            (AppearanceSlider.NostrilSize, "콧볼 크기"), (AppearanceSlider.NoseTipWidth, "코끝 너비"),
+            (AppearanceSlider.NoseHump, "매부리"), (AppearanceSlider.NoseHeight, "코 위치")
         },
         [CustomizeTab.Mouth] = new[]
         {
             (AppearanceSlider.MouthWidth, "입 너비"), (AppearanceSlider.MouthHeight, "입 위치"),
-            (AppearanceSlider.UpperLip, "윗입술"), (AppearanceSlider.LowerLip, "아랫입술"),
-            (AppearanceSlider.MouthCorners, "입꼬리"), (AppearanceSlider.LipForward, "입 돌출")
+            (AppearanceSlider.UpperLip, "윗입술 두께"), (AppearanceSlider.LowerLip, "아랫입술 두께"),
+            (AppearanceSlider.UpperLipFullness, "윗입술 도톰"), (AppearanceSlider.LowerLipFullness, "아랫입술 도톰"),
+            (AppearanceSlider.MouthCorners, "입꼬리"), (AppearanceSlider.LipForward, "입 돌출"),
+            (AppearanceSlider.CupidsBow, "입술산"), (AppearanceSlider.MouthTall, "입 세로")
         },
         [CustomizeTab.Body] = new[]
         {
@@ -54,6 +60,57 @@ internal sealed class AppearanceScreen : MonoBehaviour
             (AppearanceSlider.HeadSize, "머리 크기"), (AppearanceSlider.HipSize, "골반"),
             (AppearanceSlider.ForearmSize, "팔뚝"), (AppearanceSlider.CalfSize, "종아리"),
             (AppearanceSlider.HandSize, "손 크기")
+        }
+    };
+
+    /// <summary>"세부"를 눌러야 보이는 조절 항목. 많이 쓰지 않지만 닮게 만들 때 필요한 것들이다.</summary>
+    private static readonly Dictionary<CustomizeTab, (AppearanceSlider slider, string label)[]> TabDetails =
+        new Dictionary<CustomizeTab, (AppearanceSlider, string)[]>
+    {
+        [CustomizeTab.Face] = new[]
+        {
+            (AppearanceSlider.ForeheadSlope, "이마 기울기"), (AppearanceSlider.Temples, "관자놀이"),
+            (AppearanceSlider.HeadDepth, "머리 앞뒤"), (AppearanceSlider.FaceAge, "나이 든 얼굴"),
+            (AppearanceSlider.CheekInner, "앞볼"), (AppearanceSlider.CheekHeight, "볼 높이"),
+            (AppearanceSlider.ChinBones, "턱뼈"), (AppearanceSlider.ChinCleft, "턱 보조개"),
+            (AppearanceSlider.ChinJut, "아래턱 돌출"), (AppearanceSlider.EarSize, "귀 크기"),
+            (AppearanceSlider.EarAngle, "귀 벌어짐"), (AppearanceSlider.EarHeight, "귀 높이"),
+            (AppearanceSlider.EarLobe, "귓불")
+        },
+        [CustomizeTab.Eyes] = new[]
+        {
+            (AppearanceSlider.EyeInnerCorner, "눈 앞머리"), (AppearanceSlider.EyeInnerHeight, "눈 안쪽 높이"),
+            (AppearanceSlider.EyeOuterHeight, "눈 바깥 높이"), (AppearanceSlider.EyelidFullness, "눈두덩"),
+            (AppearanceSlider.EyeBags, "눈 밑"), (AppearanceSlider.BrowDepth, "눈썹뼈 돌출"),
+            (AppearanceSlider.BrowLength, "눈썹 길이"), (AppearanceSlider.LashLength, "속눈썹 진하기")
+        },
+        [CustomizeTab.Nose] = new[]
+        {
+            (AppearanceSlider.NoseCurve, "콧등 곡선"), (AppearanceSlider.NoseBase, "코 밑"),
+            (AppearanceSlider.NoseVolume, "코 부피"), (AppearanceSlider.NostrilWidth, "콧구멍 너비"),
+            (AppearanceSlider.NoseMidWidth, "코 중간 너비"), (AppearanceSlider.NoseLowWidth, "코 아래 너비"),
+            (AppearanceSlider.NoseDepth, "코 앞뒤"), (AppearanceSlider.NosePinch, "코 눌림")
+        },
+        [CustomizeTab.Mouth] = new[]
+        {
+            (AppearanceSlider.UpperLipWidth, "윗입술 너비"), (AppearanceSlider.LowerLipWidth, "아랫입술 너비"),
+            (AppearanceSlider.UpperLipMiddle, "윗입술 가운데"), (AppearanceSlider.LowerLipMiddle, "아랫입술 가운데"),
+            (AppearanceSlider.UpperLipEdge, "윗입술 가장자리"), (AppearanceSlider.LowerLipEdge, "아랫입술 가장자리"),
+            (AppearanceSlider.CupidsBowWidth, "입술산 너비"), (AppearanceSlider.MouthDepth, "입 앞뒤")
+        }
+    };
+
+    /// <summary>탭 맨 위에서 이름을 보고 고르는 항목.</summary>
+    private static readonly Dictionary<CustomizeTab, (AppearanceChoice choice, string label, string[] names)[]> TabChoices =
+        new Dictionary<CustomizeTab, (AppearanceChoice, string, string[])[]>
+    {
+        [CustomizeTab.Face] = new[]
+        {
+            (AppearanceChoice.FaceBase, "얼굴 바탕", AppearanceOptions.FaceBases), (AppearanceChoice.FaceShape, "얼굴형", AppearanceOptions.FaceShapes)
+        },
+        [CustomizeTab.Body] = new[]
+        {
+            (AppearanceChoice.BodyType, "몸", AppearanceOptions.BodyTypes), (AppearanceChoice.Sex, "성별", AppearanceOptions.Sexes)
         }
     };
 
@@ -74,6 +131,7 @@ internal sealed class AppearanceScreen : MonoBehaviour
     private Button undoButton;
     private Text saveCaption;
     private CustomizeTab tab;
+    private bool showDetails;
     private AppearanceThumbnails thumbnails;
     private AppearanceLookTabs lookTabs;
     private readonly List<Texture> bodyPictures = new List<Texture>();
@@ -204,6 +262,7 @@ internal sealed class AppearanceScreen : MonoBehaviour
     private void ShowTab(CustomizeTab next)
     {
         tab = next;
+        showDetails = false;
         previewStage.FocusOnFace(tab != CustomizeTab.Body);
         sculptTool.Enabled = tab == CustomizeTab.Sculpt;
         previewStage.HoldStill(sculptTool.Enabled);
@@ -234,7 +293,7 @@ internal sealed class AppearanceScreen : MonoBehaviour
             case CustomizeTab.Hair: lookTabs.BuildHair(tabRoot); break;
             case CustomizeTab.Beard: lookTabs.BuildBeard(tabRoot); break;
             case CustomizeTab.Colors: lookTabs.BuildColors(tabRoot); break;
-            default: BuildSliders(TabSliders[tab]); break;
+            default: BuildShapeTab(); break;
         }
         ShowEdited();
     }
@@ -329,10 +388,54 @@ internal sealed class AppearanceScreen : MonoBehaviour
         button.onClick.AddListener(() => pick());
     }
 
-    private void BuildSliders((AppearanceSlider slider, string label)[] items)
+    /// <summary>고르기 항목, 자주 쓰는 조절, "세부" 조절을 한 탭에 나눠 보여준다.</summary>
+    private void BuildShapeTab()
     {
-        int columns = items.Length > 11 ? 2 : 1;
-        AppearanceSliderControl.CreateGrid(ui, tabRoot, items, 16, columns > 1 ? 70 : Mathf.Min(60f, 540f / items.Length), columns,
-            editSession, ShowEdited);
+        const float height = 562, chip = 44;
+        float top = 10;
+        bool hasDetails = TabDetails.TryGetValue(tab, out (AppearanceSlider slider, string label)[] details);
+        if (hasDetails)
+        {
+            Button main = ui.Button(tabRoot, "기본", 20, top, 96, 38, () => ShowDetails(false), size: 18);
+            Button more = ui.Button(tabRoot, "세부", 122, top, 96, 38, () => ShowDetails(true), size: 18);
+            (showDetails ? more : main).GetComponentInChildren<Text>().color = Orange;
+            ui.Label(tabRoot, "Details hint", showDetails ? "닮게 다듬을 때 쓰는 항목" : "자주 쓰는 항목", 232, top, 400, 38, 16).color = Muted;
+            top += chip + 4;
+        }
+        if (!showDetails && TabChoices.TryGetValue(tab, out (AppearanceChoice choice, string label, string[] names)[] choices))
+            foreach ((AppearanceChoice choice, string label, string[] names) in choices)
+            {
+                BuildChips(choice, label, names, top);
+                top += chip;
+            }
+
+        (AppearanceSlider slider, string label)[] items = showDetails ? details : TabSliders[tab];
+        int rows = (items.Length + 1) / 2;
+        AppearanceSliderControl.CreateGrid(ui, tabRoot, items, top + 4, Mathf.Min(70f, (height - top - 10) / rows), 2, editSession, ShowEdited);
+    }
+
+    private void ShowDetails(bool details)
+    {
+        showDetails = details;
+        Refresh();
+    }
+
+    private void BuildChips(AppearanceChoice choice, string label, string[] names, float y)
+    {
+        const float left = 130;
+        ui.Label(tabRoot, label, label, 20, y, 110, 38, 18, true);
+        float width = Mathf.Min(120f, (PanelWidth - left) / names.Length);
+        int chosen = editSession.Current.GetChoice(choice);
+        for (int i = 0; i < names.Length; i++)
+        {
+            int index = i;
+            Button button = ui.Button(tabRoot, names[i], left + i * width, y, width - 6, 38, () =>
+            {
+                editSession.Edit(null, appearance => appearance.SetChoice(choice, index));
+                Refresh();
+            }, size: names.Length > 5 ? 13 : 17);
+            if (i == chosen)
+                button.GetComponentInChildren<Text>().color = Orange;
+        }
     }
 }

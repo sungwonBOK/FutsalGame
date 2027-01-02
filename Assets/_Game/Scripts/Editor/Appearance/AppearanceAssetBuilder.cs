@@ -10,7 +10,7 @@ using UnityEngine.SceneManagement;
 /// <summary>외형 텍스처와 헤어 메시를 에셋·프리팹·씬에 연결한다. 여러 번 실행해도 결과가 같다.</summary>
 public static class AppearanceAssetBuilder
 {
-    private const string Character = "Assets/_Game/Characters/AfricanFootballPlayer/";
+    private const string Character = "Assets/_Game/Characters/Player/";
     private const string Source = Character + "Appearance/";
     private const string AssetsPath = "Assets/_Game/Resources/Pregame/AppearanceAssets.asset";
     private const string VisualPath = "Assets/_Game/Prefabs/PlayerVisual.prefab";
@@ -20,7 +20,8 @@ public static class AppearanceAssetBuilder
     public static void BuildAssets()
     {
         ConfigureTextures();
-        MakeReadable(Character + "AfricanFootballPlayer.fbx");
+        PlayerModelBuilder.Import();
+        PlayerModelBuilder.BuildMorphs();
         AppearanceAssets assets = BuildCatalog();
         BuildVisual(assets);
         ConnectNetPlayer(assets);
@@ -55,37 +56,6 @@ public static class AppearanceAssetBuilder
         }
     }
 
-    [MenuItem("Tools/Futsal/Appearance/Export Mesh For Art Scripts")]
-    public static void ExportMesh()
-    {
-        string path = EditorUtility.SaveFilePanel("Export mesh", "", "BASE", "bin");
-        if (path.Length == 0)
-            return;
-
-        var model = AssetDatabase.LoadAssetAtPath<GameObject>(Character + "AfricanFootballPlayer.fbx");
-        var renderer = FindRenderer(model.transform, "BASE");
-        Mesh mesh = renderer.sharedMesh;
-        Vector3[] vertices = mesh.vertices, normals = mesh.normals;
-        Vector2[] uv = mesh.uv;
-        using var writer = new BinaryWriter(File.Create(path));
-        writer.Write(vertices.Length);
-        writer.Write(mesh.subMeshCount);
-        for (int i = 0; i < vertices.Length; i++)
-        {
-            Vector3 p = renderer.transform.TransformPoint(vertices[i]);
-            Vector3 n = renderer.transform.TransformDirection(normals[i]);
-            foreach (float value in new[] { p.x, p.y, p.z, n.x, n.y, n.z, uv[i].x, uv[i].y })
-                writer.Write(value);
-        }
-        for (int i = 0; i < mesh.subMeshCount; i++)
-        {
-            int[] triangles = mesh.GetTriangles(i);
-            writer.Write(triangles.Length);
-            foreach (int index in triangles)
-                writer.Write(index);
-        }
-    }
-
     private static void ConfigureTextures()
     {
         foreach (string guid in AssetDatabase.FindAssets("t:Texture2D", new[] { Source + "Textures" }))
@@ -95,8 +65,10 @@ public static class AppearanceAssetBuilder
             string name = System.IO.Path.GetFileNameWithoutExtension(path);
             bool map = name.EndsWith("Map");
             bool folds = name.EndsWith("Folds"), pattern = name.StartsWith("Kit") && !folds;
+            bool brow = name.StartsWith("Brow");
             importer.textureType = name == "SkinPores" || folds ? TextureImporterType.NormalMap : TextureImporterType.Default;
-            importer.sRGBTexture = !map && !folds && !pattern && !name.Contains("Mask") && name != "FaceRelief" && name != "SkinPores" && !name.StartsWith("Hair");
+            importer.sRGBTexture = !map && !folds && !pattern && !brow && !name.Contains("Mask") && name != "FaceRelief" && name != "SkinPores" && !name.StartsWith("Hair");
+            importer.wrapMode = brow ? TextureWrapMode.Clamp : TextureWrapMode.Repeat;
             // 알파를 자료로 쓰는 텍스처의 색이 투명한 곳에서 번지지 않게 한다.
             importer.alphaIsTransparency = name == "Eyelashes";
             importer.alphaSource = TextureImporterAlphaSource.FromInput;
@@ -110,16 +82,6 @@ public static class AppearanceAssetBuilder
         }
     }
 
-    /// <summary>얼굴을 빚으려면 실행 중에 정점을 읽을 수 있어야 한다.</summary>
-    private static void MakeReadable(string modelPath)
-    {
-        var importer = (ModelImporter)AssetImporter.GetAtPath(modelPath);
-        if (importer.isReadable)
-            return;
-        importer.isReadable = true;
-        importer.SaveAndReimport();
-    }
-
     private static AppearanceAssets BuildCatalog()
     {
         var assets = AssetDatabase.LoadAssetAtPath<AppearanceAssets>(AssetsPath);
@@ -130,23 +92,22 @@ public static class AppearanceAssetBuilder
         }
 
         assets.headComposeShader = AssetDatabase.LoadAssetAtPath<Shader>(Source + "HeadCompose.shader");
+        assets.morphs = AssetDatabase.LoadAssetAtPath<TextAsset>(PlayerModelBuilder.MorphsPath);
         assets.skinFace = Texture("SkinFace");
-        assets.skinTorso = Texture("SkinTorso");
-        assets.skinArms = Texture("SkinArms");
-        assets.skinLegs = Texture("SkinLegs");
+        assets.skinBody = Texture("SkinBody");
         assets.faceHairMask = Texture("FaceHairMask");
-        assets.faceBrowMask = Texture("FaceBrowMask");
-        assets.torsoHairMask = Texture("TorsoHairMask");
-        assets.faceBrowMaskMore = Texture("FaceBrowMaskMore");
         assets.faceDetailMask = Texture("FaceDetailMask");
         assets.faceRelief = Texture("FaceRelief");
         assets.scalpMap = Texture("ScalpMap");
-        assets.torsoScalpMap = Texture("TorsoScalpMap");
         assets.beardMap = Texture("BeardMap");
+        assets.brows = new Texture2D[AppearanceOptions.BrowStyles.Length];
+        for (int i = 0; i < assets.brows.Length; i++)
+            assets.brows[i] = Texture("Brow" + i);
         assets.iris = Texture("Iris");
         assets.kitShirt = Texture("KitShirt");
         assets.kitShorts = Texture("KitShorts");
         assets.kitSocks = Texture("KitSocks");
+        assets.boots = Texture("Boots");
         assets.hairStrands = Texture("HairStrands");
         assets.hairCurls = Texture("HairCurls");
         assets.hair = LoadMaterial("Hair", material =>
@@ -209,32 +170,39 @@ public static class AppearanceAssetBuilder
         }
     }
 
+    private const string BodyName = "PlayerBody";
+
+    /// <summary>Model 아래의 예전 모델을 지우고 새 모델을 넣은 뒤, 외형을 입히는 데 필요한 것을 연결한다.</summary>
     private static void ConnectVisual(GameObject model, AppearanceAssets assets)
     {
+        for (int i = model.transform.childCount - 1; i >= 0; i--)
+            Object.DestroyImmediate(model.transform.GetChild(i).gameObject);
+        var source = AssetDatabase.LoadAssetAtPath<GameObject>(PlayerModelBuilder.ModelPath);
+        var body = (GameObject)PrefabUtility.InstantiatePrefab(source, model.transform);
+        PrefabUtility.UnpackPrefabInstance(body, PrefabUnpackMode.Completely, InteractionMode.AutomatedAction);
+        body.name = BodyName;
+        body.transform.SetLocalPositionAndRotation(Vector3.zero, Quaternion.identity);
+        // 동작은 Model의 Animator가 재생한다.
+        if (body.TryGetComponent(out Animator own))
+            Object.DestroyImmediate(own);
+        model.GetComponent<Animator>().avatar = source.GetComponent<Animator>().avatar;
+        foreach (Transform each in body.GetComponentsInChildren<Transform>(true))
+            each.gameObject.layer = model.layer;
+        PlayerModelBuilder.AddHeadFrame(body.transform);
+
         if (!model.TryGetComponent(out CharacterAppearanceView view))
             view = model.AddComponent<CharacterAppearanceView>();
         Set(view, "assets", assets);
-        Set(view, "body", model.transform.Find("AfricanFootballPlayerVisual"));
-        Set(view, "skin", FindRenderer(model.transform, "BASE"));
-        Set(view, "lashes", FindRenderer(model.transform, "Eyelashes"));
-        Set(view, "shirt", FindRenderer(model.transform, "SHIRT"));
-        Set(view, "shorts", FindRenderer(model.transform, "SHORTS"));
-        Set(view, "socks", FindRenderer(model.transform, "SOCKS"));
-        Set(view, "shoes", FindRenderer(model.transform, "SHOES"));
+        Set(view, "body", body.transform);
+        Set(view, "skin", FindRenderer(model.transform, "Body"));
+        Set(view, "eyes", FindRenderer(model.transform, "Eyes"));
+        Set(view, "lashes", FindRenderer(model.transform, "Lashes"));
+        Set(view, "brows", FindRenderer(model.transform, "Brows"));
+        Set(view, "shirt", FindRenderer(model.transform, "Shirt"));
+        Set(view, "shorts", FindRenderer(model.transform, "Shorts"));
+        Set(view, "socks", FindRenderer(model.transform, "Socks"));
+        Set(view, "shoes", FindRenderer(model.transform, "Shoes"));
 
-        // 원본 모델은 투명해야 할 각막이 불투명해 눈동자를 가리고, 속눈썹은 검은 판으로 보인다.
-        Material moisture = LoadMaterial("EyeMoisture", material =>
-        {
-            SetTransparent(material);
-            // 검은 막에 빛을 더하기만 해서, 눈동자를 뿌옇게 덮지 않고 물기의 반짝임만 남긴다.
-            material.SetFloat("_Blend", 2f);
-            material.SetFloat("_SrcBlend", (float)BlendMode.One);
-            material.SetFloat("_DstBlend", (float)BlendMode.One);
-            material.SetColor("_BaseColor", new Color(0f, 0f, 0f, 1f));
-            material.SetFloat("_Smoothness", .95f);
-            material.SetFloat("_EnvironmentReflections", 0f);
-            material.EnableKeyword("_ENVIRONMENTREFLECTIONS_OFF");
-        });
         Material lashes = LoadMaterial("Eyelashes", material =>
         {
             // 빛을 받는 재질은 투명한 곳에도 윤기가 얹혀 눈꺼풀에 막이 생긴다.
@@ -242,74 +210,62 @@ public static class AppearanceAssetBuilder
             material.shaderKeywords = System.Array.Empty<string>();
             SetTransparent(material);
             material.SetTexture("_BaseMap", Texture("Eyelashes"));
-            material.SetColor("_BaseColor", new Color(.03f, .025f, .02f, 1f));
+            material.SetColor("_BaseColor", new Color(.05f, .04f, .035f, .92f));
             material.SetFloat("_Cull", (float)CullMode.Off);
         });
-        var parts = new Dictionary<string, Material> { ["EyeMoisture"] = moisture, ["Eyelashes"] = lashes };
-        foreach (string part in new[] { "Face", "Torso", "Arms", "Legs" })
-            parts[part] = LoadMaterial(part, material =>
-            {
-                material.shader = Shader.Find("Futsal/Skin");
-                material.SetTexture("_DetailNormalMap", Texture("SkinPores"));
-                // 얼굴은 모공을 직접 그려 두었으므로 반복 무늬를 아주 약하게만 더한다.
-                material.SetFloat("_PoreDepth", part == "Face" ? .10f : .45f);
-                material.SetFloat("_PoreTiling", part == "Face" ? 30f : 22f);
-                material.SetFloat("_CoveredBelow", part == "Torso" ? .70f : 0f);
-            });
-        foreach (string part in new[] { "Pupils", "Sclera" })
-            parts[part] = LoadMaterial(part, material => material.shader = Shader.Find("Futsal/Eye"));
-        SkinnedMeshRenderer shirt = FindRenderer(model.transform, "SHIRT");
-        shirt.sharedMesh = LoadShirt(shirt);
-        Wear(model, "SHIRT", ClothMaterial("KitShirt", 190f, .30f, .5f));
-        Wear(model, "SHORTS", ClothMaterial("KitShorts", 0f, .34f, .45f));
-        Wear(model, "SOCKS", ClothMaterial("KitSocks", 0f, .16f, .6f));
-        Wear(model, "SHOES", ClothMaterial("Boots", 0f, .5f, .1f));
-        foreach (string name in new[] { "BASE", "Eyelashes" })
+        Material Skin(string name, float pores, float tiling) => LoadMaterial(name, material =>
         {
-            SkinnedMeshRenderer renderer = FindRenderer(model.transform, name);
-            Material[] materials = renderer.sharedMaterials;
-            for (int i = 0; i < materials.Length; i++)
-                // 재질 이름은 부위 이름이며 Face.1처럼 번호가 붙기도 한다.
-                if (parts.TryGetValue(materials[i].name.Split('.')[0], out Material replacement))
-                    materials[i] = replacement;
-            // 속눈썹 메시의 두 번째 조각은 눈꺼풀을 덮는 뿌연 막이라 재질을 주지 않아 그리지 않는다.
-            if (name == "Eyelashes")
-                System.Array.Resize(ref materials, 1);
-            renderer.sharedMaterials = materials;
+            material.shader = Shader.Find("Futsal/Skin");
+            material.SetTexture("_DetailNormalMap", Texture("SkinPores"));
+            // 얼굴은 모공을 직접 그려 두었으므로 반복 무늬를 아주 약하게만 더한다.
+            material.SetFloat("_PoreDepth", pores);
+            material.SetFloat("_PoreTiling", tiling);
+            material.SetFloat("_CoveredBelow", 0f);
+        });
+        Wear(model, "Body", name => name == "Face" ? Skin("Face", .10f, 30f) : Skin("Skin", .40f, 60f));
+        Wear(model, "Eyes", _ => LoadMaterial("Eyes", material => material.shader = Shader.Find("Futsal/Eye")));
+        Wear(model, "Lashes", _ => lashes);
+        Wear(model, "Brows", _ => LoadMaterial("Brows", material =>
+        {
+            material.shader = Shader.Find("Futsal/Brow");
+            material.SetShaderPassEnabled("ShadowCaster", false);
+        }));
+        Wear(model, "Shirt", name => ClothMaterial("KitShirt", name, 330f, .30f, .5f));
+        Wear(model, "Shorts", name => ClothMaterial("KitShorts", name, 0f, .34f, .45f));
+        Wear(model, "Socks", name => ClothMaterial("KitSocks", name, 0f, .16f, .6f));
+        Wear(model, "Shoes", _ => ClothMaterial("Boots", "", 0f, .5f, .1f));
+        foreach (SkinnedMeshRenderer renderer in model.GetComponentsInChildren<SkinnedMeshRenderer>(true))
+        {
+            // 모양과 자세가 바뀌어도 화면 밖으로 잘못 걸러지지 않게 넉넉한 범위를 쓴다.
+            renderer.updateWhenOffscreen = false;
+            renderer.localBounds = new Bounds(renderer.localBounds.center, renderer.localBounds.size * 1.3f);
+            if (renderer.name == "Brows" || renderer.name == "Lashes")
+                renderer.shadowCastingMode = ShadowCastingMode.Off;
         }
     }
 
-    /// <summary>근육에 달라붙은 원본 셔츠를 헐렁하게 늘어뜨린 메시로 바꿔 둔다.</summary>
-    private static Mesh LoadShirt(SkinnedMeshRenderer shirt)
+    /// <summary>끝단 조각(이름이 Trim으로 끝남)은 무늬 없는 같은 천이다.</summary>
+    private static Material ClothMaterial(string name, string part, float knit, float smoothness, float sheen)
     {
-        const string path = Source + "Shirt.asset";
-        var model = AssetDatabase.LoadAssetAtPath<GameObject>(Character + "AfricanFootballPlayer.fbx");
-        Mesh draped = ShirtDrape.Drape(FindRenderer(model.transform, "SHIRT"));
-        var saved = AssetDatabase.LoadAssetAtPath<Mesh>(path);
-        if (saved == null)
+        bool trim = part.EndsWith("Trim");
+        return LoadMaterial(name + (trim ? "Trim" : ""), material =>
         {
-            AssetDatabase.CreateAsset(draped, path);
-            return draped;
-        }
-        EditorUtility.CopySerialized(draped, saved);
-        Object.DestroyImmediate(draped);
-        return saved;
+            material.shader = Shader.Find("Futsal/Cloth");
+            material.SetTexture("_BaseMap", trim ? null : Texture(name));
+            material.SetTexture("_BumpMap", null);
+            // 소매와 밑단 안쪽이 보이므로 천은 양면을 그린다.
+            material.SetFloat("_Cull", (float)CullMode.Off);
+            material.SetFloat("_Knit", trim ? 0f : knit);
+            material.SetFloat("_Smoothness", smoothness);
+            material.SetFloat("_Sheen", sheen);
+        });
     }
 
-    private static Material ClothMaterial(string name, float knit, float smoothness, float sheen) => LoadMaterial(name, material =>
-    {
-        material.shader = Shader.Find("Futsal/Cloth");
-        material.SetTexture("_BaseMap", Texture(name));
-        material.SetTexture("_BumpMap", Texture(name + "Folds"));
-        material.SetFloat("_Knit", knit);
-        material.SetFloat("_Smoothness", smoothness);
-        material.SetFloat("_Sheen", sheen);
-    });
-
-    private static void Wear(GameObject model, string part, Material material)
+    /// <summary>메시의 조각마다, 모델에 적힌 조각 이름으로 재질을 골라 입힌다.</summary>
+    private static void Wear(GameObject model, string part, System.Func<string, Material> pick)
     {
         SkinnedMeshRenderer renderer = FindRenderer(model.transform, part);
-        renderer.sharedMaterials = System.Array.ConvertAll(renderer.sharedMaterials, _ => material);
+        renderer.sharedMaterials = System.Array.ConvertAll(renderer.sharedMaterials, material => pick(material != null ? material.name : ""));
     }
 
     private static void SetTransparent(Material material)

@@ -33,8 +33,7 @@ public sealed class AppearancePreviewStage : IDisposable
         turntable = new GameObject("Turntable").transform;
         turntable.SetParent(root.transform, false);
         GameObject model = UnityEngine.Object.Instantiate(scenery.previewPrefab, turntable);
-        // 프리팹 안의 모델은 게임 캡슐에 맞춰 0.11m 내려가 있으므로 발이 바닥에 오게 올린다.
-        model.transform.localPosition = new Vector3(0f, 0.11f, 0f);
+        model.transform.localPosition = Vector3.zero;
         view = model.GetComponent<CharacterAppearanceView>();
         view.UseCloseUpDetail();
         view.SetTeamKit(true);

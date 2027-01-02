@@ -7,8 +7,8 @@ using System;
 public sealed class CharacterAppearance : IEquatable<CharacterAppearance>
 {
     public const byte Neutral = 128;
-    private const byte FormatVersion = 2;
-    private const byte SlidersOnlyVersion = 1;
+    // 3부터 새 모델이다. 예전 모델의 얼굴 값은 뜻이 달라 읽지 않는다.
+    private const byte FormatVersion = 3;
 
     /// <summary>저장·전송 데이터가 가질 수 있는 가장 긴 길이.</summary>
     public static int MaxEncodedLength { get; } =
@@ -84,7 +84,7 @@ public sealed class CharacterAppearance : IEquatable<CharacterAppearance>
     {
         appearance = null;
         if (data == null || data.Length < 3 || data.Length > MaxEncodedLength ||
-            (data[0] != FormatVersion && data[0] != SlidersOnlyVersion))
+            data[0] != FormatVersion)
             return false;
 
         int choiceCount = data[1];
@@ -92,7 +92,7 @@ public sealed class CharacterAppearance : IEquatable<CharacterAppearance>
         if (sliderHeader >= data.Length)
             return false;
         int sculptStart = sliderHeader + 1 + data[sliderHeader];
-        if (sculptStart > data.Length || (data[0] == SlidersOnlyVersion && sculptStart != data.Length))
+        if (sculptStart > data.Length)
             return false;
 
         int sliderCount = data[sliderHeader];

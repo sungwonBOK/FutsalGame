@@ -8,15 +8,15 @@ using UnityEngine;
 public sealed class FaceSculptSurface
 {
     // 모델의 눈알과 입 위치(머리 뼈 기준). 모델을 바꾸면 조절점과 함께 다시 잰다.
-    private static readonly Vector3 EyeCentre = new Vector3(.0307f, .0625f, .0793f);
-    private static readonly Vector3 EyeFront = new Vector3(.0307f, .0625f, .0951f);
-    private static readonly Vector3 Mouth = new Vector3(0f, -.003f, .112f);
-    private const float EyeRadius = .0158f;
+    private static readonly Vector3 EyeCentre = new Vector3(.0275f, .0623f, .0816f);
+    private static readonly Vector3 EyeFront = new Vector3(.0275f, .0623f, .0950f);
+    private static readonly Vector3 Mouth = new Vector3(0f, -.011f, .103f);
+    private const float EyeRadius = .0134f;
     private const float LidGap = .0006f;
     // 셔츠 목선 아래는 움직이지 않는다.
     private const float NeckStart = -.115f, NeckEnd = -.07f;
 
-    private static readonly HashSet<string> EyeParts = new HashSet<string> { "Pupils", "Sclera", "EyeMoisture", "EyeSocket" };
+    private static readonly HashSet<string> EyeParts = new HashSet<string> { "Eyes" };
 
     private enum Motion : byte { Skin, RightEye, LeftEye, Teeth }
 
@@ -36,6 +36,7 @@ public sealed class FaceSculptSurface
     private readonly int[] firstPull;
     private readonly Pull[] pulls;
     private readonly bool followsRoots;
+    private readonly int[] roots;
     private readonly List<Pull> rightEye, leftEye, teeth;
 
     public Mesh Source { get; }
@@ -43,20 +44,22 @@ public sealed class FaceSculptSurface
     public int[] Triangles { get; }
 
     /// <param name="parts">서브메시마다의 재질 이름.</param>
-    /// <param name="head">메시 뼈 중 머리의 번호.</param>
-    public static FaceSculptSurface For(Mesh mesh, string[] parts, int head)
+    /// <param name="toHead">메시 좌표를 머리 기준 좌표로 옮기는 행렬.</param>
+    public static FaceSculptSurface For(Mesh mesh, string[] parts, Matrix4x4 toHead)
     {
         if (!Cache.TryGetValue(mesh, out FaceSculptSurface surface))
-            Cache[mesh] = surface = new FaceSculptSurface(mesh, parts, mesh.bindposes[head], null);
+            Cache[mesh] = surface = new FaceSculptSurface(mesh, parts, toHead, null, null);
         return surface;
     }
 
-    /// <summary>머리카락이나 수염 메시. 정점마다 뿌리내린 피부 자리(머리 뼈 기준)를 따라 가닥째 움직인다.</summary>
-    public static FaceSculptSurface ForHair(Mesh mesh, Vector3[] anchors, Matrix4x4 toHead) =>
-        new FaceSculptSurface(mesh, null, toHead, anchors);
+    /// <summary>머리카락이나 수염 메시. 정점마다 뿌리내린 피부 자리(머리 기준)를 따라 가닥째 움직인다.</summary>
+    /// <param name="skinVertices">정점마다 뿌리내린 피부 정점의 번호.</param>
+    public static FaceSculptSurface ForHair(Mesh mesh, Vector3[] anchors, Matrix4x4 toHead, int[] skinVertices) =>
+        new FaceSculptSurface(mesh, null, toHead, anchors, skinVertices);
 
-    private FaceSculptSurface(Mesh mesh, string[] parts, Matrix4x4 toHead, Vector3[] anchors)
+    private FaceSculptSurface(Mesh mesh, string[] parts, Matrix4x4 toHead, Vector3[] anchors, int[] skinVertices)
     {
+        roots = skinVertices;
         Source = mesh;
         restVertices = mesh.vertices;
         restNormals = mesh.normals;
@@ -139,8 +142,35 @@ public sealed class FaceSculptSurface
         return onEye ? (point.x > 0f ? EyeFront : Flip(EyeFront)) : point;
     }
 
-    /// <summary>원본 메시의 복사본에 변형된 정점과 법선을 쓴다.</summary>
-    public void Deform(FaceSculpt sculpt, Mesh target)
+    /// <summary>조절값으로 이미 옮겨 둔 정점(메시 좌표)을 빚은 만큼 더 옮긴다. 법선은 부르는 쪽이 다시 잇는다.</summary>
+    public void Deform(FaceSculpt sculpt, Vector3[] vertices)
+    {
+        var offsets = new Vector3[FaceSculptLayout.Count];
+        for (int i = 0; i < offsets.Length; i++)
+            offsets[i] = sculpt.GetOffset(i);
+        Vector3 right = Sum(rightEye, offsets), left = Sum(leftEye, offsets), mouth = Sum(teeth, offsets);
+        Vector3 rightCentre = EyeCentre + right, leftCentre = Flip(EyeCentre) + left;
+        for (int i = 0; i < moved.Length; i++)
+        {
+            Vector3 rest = headPositions[i];
+            int vertex = moved[i];
+            Vector3 move = motions[i] == Motion.Teeth ? mouth : motions[i] == Motion.RightEye ? right : motions[i] == Motion.LeftEye ? left : Vector3.zero;
+            if (motions[i] == Motion.Skin)
+            {
+                for (int p = firstPull[i]; p < firstPull[i + 1]; p++)
+                    move += offsets[pulls[p].Point] * pulls[p].Weight;
+                Vector3 kept = rest.x > 0f
+                    ? KeepOutsideEye(rest, rest + move, EyeCentre, rightCentre)
+                    : KeepOutsideEye(rest, rest + move, Flip(EyeCentre), leftCentre);
+                move = kept - rest;
+            }
+            vertices[vertex] += fromHead.MultiplyVector(move);
+        }
+    }
+
+    /// <summary>원본 메시의 복사본에 변형된 정점과 법선을 쓴다. 머리카락과 수염에 쓴다.</summary>
+    /// <param name="rootShift">피부 정점마다 조절값으로 움직인 거리(머리 기준). 없으면 null.</param>
+    public void Deform(FaceSculpt sculpt, Mesh target, Vector3[] rootShift)
     {
         var offsets = new Vector3[FaceSculptLayout.Count];
         for (int i = 0; i < offsets.Length; i++)
@@ -170,6 +200,8 @@ public sealed class FaceSculptSurface
                 b += offset * pulls[p].AlongB;
             }
             Vector3 position = rest + move;
+            if (rootShift != null && roots != null)
+                position += rootShift[roots[vertex]];
             if (!followsRoots)
                 position = rest.x > 0f
                     ? KeepOutsideEye(rest, position, EyeCentre, rightCentre)

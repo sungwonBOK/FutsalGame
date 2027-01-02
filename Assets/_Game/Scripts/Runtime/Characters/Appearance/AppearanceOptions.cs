@@ -32,6 +32,12 @@ public static class AppearanceOptions
 
     public static readonly string[] BrowStyles = { "자연스럽게", "두껍게", "얇게", "일자", "각진", "둥근", "짧은", "처진" };
 
+    /// <summary>얼굴을 만들기 시작하는 바탕. 0은 셋의 가운데다.</summary>
+    public static readonly string[] FaceBases = { "기본", "동아시아", "유럽", "아프리카" };
+    public static readonly string[] FaceShapes = { "그대로", "계란형", "둥근형", "각진형", "긴 네모형", "삼각형", "역삼각형", "마름모형" };
+    public static readonly string[] BodyTypes = { "일반", "근육질" };
+    public static readonly string[] Sexes = { "남", "여" };
+
     public static int CountOf(AppearanceChoice choice) => choice switch
     {
         AppearanceChoice.SkinTone => SkinTones.Length,
@@ -42,6 +48,10 @@ public static class AppearanceOptions
         AppearanceChoice.BeardStyle => BeardStyles.All.Length,
         AppearanceChoice.BeardColor => HairColors.Length,
         AppearanceChoice.BootColor => BootColors.Length,
+        AppearanceChoice.FaceBase => FaceBases.Length,
+        AppearanceChoice.FaceShape => FaceShapes.Length,
+        AppearanceChoice.BodyType => BodyTypes.Length,
+        AppearanceChoice.Sex => Sexes.Length,
         _ => throw new ArgumentOutOfRangeException(nameof(choice))
     };
 

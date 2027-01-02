@@ -19,6 +19,21 @@ public enum AppearanceSlider : byte
     SkinLightness, SkinWarmth, Blush, SkinShine, BrowStrength,
     // 몸
     HipSize, CalfSize, ForearmSize, HandSize,
+    // 새 모델에서 늘어난 얼굴 조절. 눈
+    EyeInnerCorner, EyeInnerHeight, EyeOuterHeight, EyeFold, EyelidCrease, EyelidFullness, EyeDepth, EyeBags,
+    // 이마와 얼굴형
+    ForeheadHeight, ForeheadSlope, Temples, HeadDepth, FaceAge, FaceFat, CheekInner, CheekHeight, ChinBones, ChinCleft, ChinJut,
+    // 코
+    NoseHump, NoseCurve, NoseTipWidth, NoseBase, NoseHeight, NoseVolume, NostrilWidth, NoseMidWidth, NoseLowWidth, NoseDepth, NosePinch,
+    // 입
+    UpperLipFullness, LowerLipFullness, UpperLipWidth, LowerLipWidth, UpperLipMiddle, LowerLipMiddle, UpperLipEdge, LowerLipEdge,
+    CupidsBow, CupidsBowWidth, MouthTall, MouthDepth,
+    // 귀
+    EarHeight, EarLobe,
+    // 고른 얼굴형을 얼마나 강하게 줄지. 0이 절반이다.
+    FaceShapeAmount,
+    // 눈썹은 피부와 따로 움직인다. 속눈썹 길이
+    BrowSpacing, BrowThickness, BrowLength, LashLength,
     Count
 }
 
@@ -26,5 +41,6 @@ public enum AppearanceSlider : byte
 public enum AppearanceChoice : byte
 {
     SkinTone, EyeColor, HairStyle, HairColor, BrowStyle, BeardStyle, BeardColor, BootColor,
+    FaceBase, FaceShape, BodyType, Sex,
     Count
 }

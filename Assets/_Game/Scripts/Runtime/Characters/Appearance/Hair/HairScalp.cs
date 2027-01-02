@@ -41,9 +41,9 @@ public sealed class HairScalp
     private readonly SurfaceMap neck = new SurfaceMap(72, 48, -Mathf.PI, Mathf.PI, NeckBottom, .03f, wraps: true);
     private readonly SurfaceMap shoulders = new SurfaceMap(72, 56, -ShoulderReach, ShoulderReach, -.24f, .20f, wraps: false);
 
-    public HairScalp(Mesh skin, string[] parts, int head, AppearanceAssets assets)
+    /// <param name="shirt">피부가 가려진 어깨 대신 머리카락을 받쳐 줄 셔츠 메시(피부와 같은 좌표). 없으면 null.</param>
+    public HairScalp(Mesh skin, string[] parts, Matrix4x4 toHead, AppearanceAssets assets, Mesh shirt)
     {
-        Matrix4x4 toHead = skin.bindposes[head];
         vertices = Array.ConvertAll(skin.vertices, vertex => toHead.MultiplyPoint3x4(vertex));
         normals = Array.ConvertAll(skin.normals, normal => toHead.MultiplyVector(normal).normalized);
         Vector2[] uv = skin.uv;
@@ -52,15 +52,13 @@ public sealed class HairScalp
         for (int part = 0; part < parts.Length; part++)
         {
             bool face = parts[part] == "Face";
-            if (!face && parts[part] != "Torso")
-                continue;
             int[] indices = skin.GetTriangles(part);
-            foreach (int index in indices)
-            {
-                scalpPlaces[index] = (face ? assets.scalpMap : assets.torsoScalpMap).GetPixelBilinear(uv[index].x, uv[index].y);
-                if (face)
+            if (face)
+                foreach (int index in indices)
+                {
+                    scalpPlaces[index] = assets.scalpMap.GetPixelBilinear(uv[index].x, uv[index].y);
                     beardPlaces[index] = assets.beardMap.GetPixelBilinear(uv[index].x, uv[index].y);
-            }
+                }
             for (int i = 0; i < indices.Length; i += 3)
             {
                 int a = indices[i], b = indices[i + 1], c = indices[i + 2];
@@ -74,6 +72,13 @@ public sealed class HairScalp
                     beard.Add(triangle);
                 Cover(vertices[a], vertices[b], vertices[c]);
             }
+        }
+        if (shirt != null)
+        {
+            Vector3[] cloth = Array.ConvertAll(shirt.vertices, vertex => toHead.MultiplyPoint3x4(vertex));
+            int[] indices = shirt.triangles;
+            for (int i = 0; i < indices.Length; i += 3)
+                Cover(cloth[indices[i]], cloth[indices[i + 1]], cloth[indices[i + 2]]);
         }
         skull.FillGaps();
         neck.FillGaps();

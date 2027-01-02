@@ -15,20 +15,24 @@ MonoBehaviour:
   previewPrefab: {fileID: 4877354051337736384, guid: c2fd7ea294f479840a9edd740d23eb11, type: 3}
   portraitBackdrop: {fileID: 2100000, guid: c504a175e6ed4b042b6fc32f68662b41, type: 2}
   portraitFloor: {fileID: 2100000, guid: ef81e5f9fcdaae5468962f8082e8ad45, type: 2}
+  morphs: {fileID: 4900000, guid: 43a27bf8bc81bc94da0a47cf4f3dd90c, type: 3}
   headComposeShader: {fileID: 4800000, guid: 2f2651e9591177a45b2a875b212493f7, type: 3}
   skinFace: {fileID: 2800000, guid: e86f95c02e2a9654cb7768189b06d6e2, type: 3}
-  skinTorso: {fileID: 2800000, guid: ec380d0992b2ad1469e4f77a8b6d229d, type: 3}
-  skinArms: {fileID: 2800000, guid: 96dd48daaa1199849afb05d541d5c11a, type: 3}
-  skinLegs: {fileID: 2800000, guid: 99abe771dde371940b2077c90c251496, type: 3}
+  skinBody: {fileID: 2800000, guid: 8ab9c6dc9ca2b6847a495d5bc62cd043, type: 3}
   faceHairMask: {fileID: 2800000, guid: 3894dfb69520f2d4b852f12c421e90b2, type: 3}
-  faceBrowMask: {fileID: 2800000, guid: 4f284602021a02446a0129fcedbfbbf5, type: 3}
-  faceBrowMaskMore: {fileID: 2800000, guid: 4d37307b3b1e45745a65343827d65717, type: 3}
-  torsoHairMask: {fileID: 2800000, guid: 2d2a8390d2b83a94e964ce1cbc3d5b7f, type: 3}
   faceDetailMask: {fileID: 2800000, guid: 656821199d786f44994260b0f2eece0c, type: 3}
   faceRelief: {fileID: 2800000, guid: 98e1ac5f104791847b2c2d698e438968, type: 3}
+  brows:
+  - {fileID: 2800000, guid: 56abc0e87a3d8924093938447a63d141, type: 3}
+  - {fileID: 2800000, guid: 06c6842428d233740ba66ade7dca1f41, type: 3}
+  - {fileID: 2800000, guid: 4d1bd5851257e0749aa1262af6f66983, type: 3}
+  - {fileID: 2800000, guid: 7af1e658d12312e4494b2a6962e26288, type: 3}
+  - {fileID: 2800000, guid: 05ee0bb3cc8effe4fba31094ca3009e9, type: 3}
+  - {fileID: 2800000, guid: 8e31cf574fb1a1f4ea7dd157aa775e96, type: 3}
+  - {fileID: 2800000, guid: bcf5e3719db43ce418e13c8eadc705b6, type: 3}
+  - {fileID: 2800000, guid: 1c3b38c46547dfd40b7e85443e2ac543, type: 3}
   iris: {fileID: 2800000, guid: 0fa65f96c87fa514aa9845d496b0ce84, type: 3}
   scalpMap: {fileID: 2800000, guid: 495b7928841b3a841832b1c6ae858999, type: 3}
-  torsoScalpMap: {fileID: 2800000, guid: bfe48dd2aa04a62498f4292d6d7690a7, type: 3}
   beardMap: {fileID: 2800000, guid: 40b62ab960e8a434b8a0853896cf4522, type: 3}
   hair: {fileID: 2100000, guid: b2bfcb116a764ba44b79ff9f1b7cd48d, type: 2}
   hairStrands: {fileID: 2800000, guid: 9d09ceef8a28c3c43a297e730112b41b, type: 3}
@@ -36,3 +40,4 @@ MonoBehaviour:
   kitShirt: {fileID: 2800000, guid: 8553d37245ba72747a95aa1706111922, type: 3}
   kitShorts: {fileID: 2800000, guid: fa3655cf7eb9bf54b8db6df3f22b429a, type: 3}
   kitSocks: {fileID: 2800000, guid: 6b309218b6cd1ee4885d25fcc5e7cfbc, type: 3}
+  boots: {fileID: 2800000, guid: 92799089a667fe347afe8c10e083443b, type: 3}

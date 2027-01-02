@@ -35,6 +35,8 @@ public static class AppearancePresets
 
     private static readonly int[] NaturalHair = { 0, 1, 2, 3, 4, 5, 14, 15, 16, 17, 18, 19, 21 };
 
+    private const int FirstFemaleStarter = 8, FemaleStarters = 3;
+
     public static int StarterCount => Starters.Length;
 
     /// <summary>고르는 과정 없이 바로 꾸밀 수 있는 평범한 얼굴.</summary>
@@ -57,6 +59,9 @@ public static class AppearancePresets
         if (starter[7] == 1)
             Soften(appearance);
         ApplyBody(appearance, starter[7]);
+        // 부드러운 얼굴 가운데 앞의 몇은 여성 체형으로 보여준다.
+        if (index >= FirstFemaleStarter && index < FirstFemaleStarter + FemaleStarters)
+            appearance.SetChoice(AppearanceChoice.Sex, 1);
         appearance.SetChoice(AppearanceChoice.SkinTone, starter[0]);
         appearance.SetChoice(AppearanceChoice.EyeColor, starter[1]);
         appearance.SetChoice(AppearanceChoice.HairStyle, starter[2]);
@@ -73,8 +78,9 @@ public static class AppearancePresets
         ShapeFace(appearance, random, 1f);
         if (random.Next(3) == 0)
             Soften(appearance);
-        for (int i = 0; i < (int)AppearanceChoice.Count; i++)
+        for (int i = 0; i <= (int)AppearanceChoice.BootColor; i++)
             appearance.SetChoice((AppearanceChoice)i, random.Next(AppearanceOptions.CountOf((AppearanceChoice)i)));
+        appearance.SetChoice(AppearanceChoice.BodyType, random.Next(3) == 0 ? 1 : 0);
         if (random.Next(2) == 0)
             appearance.SetChoice(AppearanceChoice.BeardStyle, 0);
         if (random.Next(8) != 0) // 염색한 머리는 가끔만 나온다
@@ -134,11 +140,22 @@ public static class AppearancePresets
         appearance.SetSlider(AppearanceSlider.Blush, .15f);
     }
 
-    /// <summary>두 난수를 평균 내 극단적인 값이 드물게 나오게 한다.</summary>
+    /// <summary>조절값의 끝은 드문 얼굴이므로, 무작위 얼굴은 그 일부만 쓴다.</summary>
+    private const float FaceSpread = .5f, DetailSpread = .35f, BodySpread = .6f;
+
+    /// <summary>바탕 얼굴과 얼굴형을 고르고, 두 난수를 평균 내 극단적인 값이 드물게 나오게 조절값을 뽑는다.</summary>
     private static void ShapeFace(CharacterAppearance appearance, Random random, float strength)
     {
-        for (int i = 0; i <= (int)AppearanceSlider.LegThickness; i++)
-            appearance.SetSlider((AppearanceSlider)i,
-                (float)(random.NextDouble() + random.NextDouble() - 1.0) * strength);
+        appearance.SetChoice(AppearanceChoice.FaceBase, random.Next(AppearanceOptions.FaceBases.Length));
+        appearance.SetChoice(AppearanceChoice.FaceShape, random.Next(AppearanceOptions.FaceShapes.Length));
+        Spread(AppearanceSlider.HeadWidth, AppearanceSlider.EarAngle, FaceSpread);
+        Spread(AppearanceSlider.BodyHeight, AppearanceSlider.LegThickness, BodySpread);
+        Spread(AppearanceSlider.EyeInnerCorner, AppearanceSlider.EarLobe, DetailSpread);
+
+        void Spread(AppearanceSlider first, AppearanceSlider last, float spread)
+        {
+            for (int i = (int)first; i <= (int)last; i++)
+                appearance.SetSlider((AppearanceSlider)i, (float)(random.NextDouble() + random.NextDouble() - 1.0) * strength * spread);
+        }
     }
 }
